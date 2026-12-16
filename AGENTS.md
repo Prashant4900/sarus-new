@@ -6,17 +6,17 @@ Guidance for AI coding assistants working in the `sarus` repository.
 
 `sarus` is a Dart Pub Workspace managed with Melos (`melos: ^8.10.2` configured in `pubspec.yaml`, no separate `melos.yaml`), targeting Dart SDK `^3.14.3`:
 
-- **`sarus`** (root `.`): Lightweight raw HTTP backend library built directly on `dart:io`'s `HttpServer`, plus a runnable server entrypoint (`bin/server.dart`).
+- **`sarus`** (root `.`): Lightweight raw HTTP backend library built directly on `dart:io`'s `HttpServer` (`SarusServer`, `SarusApplication`, `Sarus`).
 - **`sarus_cli`** (`sarus_cli/`): Companion CLI package that exposes only the `sarus` executable (`executables: sarus: sarus` mapped to `sarus_cli/bin/sarus.dart`).
 
 ## Key Files
 
 - `pubspec.yaml` — Workspace root (`workspace: [sarus_cli]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
-- `lib/sarus.dart` — Public library entrypoint exporting `src/server.dart`.
+- `lib/sarus.dart` — Public library entrypoint exporting `src/application.dart` and `src/server.dart`.
+- `lib/src/application.dart` — `SarusApplication` base class and `Sarus.start` runner.
 - `lib/src/server.dart` — `SarusServer` and `RequestHandler` (`GET /`, `GET /health`, `404` fallback, `500` error isolation).
-- `bin/server.dart` — Production server runner reading `PORT` (default `8080`) with `SIGINT`/`SIGTERM` shutdown.
-- `example/sarus_example.dart` — Custom `RequestHandler` example.
-- `test/server_test.dart` — Integration tests for `SarusServer`.
+- `example/` — Standalone starter app (`example/bin/server.dart` + `example/lib/main.dart`).
+- `test/server_test.dart`, `test/application_test.dart` — Integration tests for `SarusServer` and `SarusApplication`.
 - `sarus_cli/pubspec.yaml` — CLI package manifest (`resolution: workspace`, `executables: sarus: sarus`).
 - `sarus_cli/bin/sarus.dart` — `sarus` CLI entrypoint.
 - `Makefile` — Shortcut commands for formatting, analysis, testing, and running the server/CLI.
@@ -29,7 +29,7 @@ Prefer the `Makefile` shortcuts or Melos directly:
 - `make bootstrap` (`dart run melos bootstrap`) — Resolve workspace dependencies.
 - `make format` (`dart run melos format`) — Format all Dart files across packages.
 - `make check` — Run `format-check`, `analyze` (`dart analyze --fatal-infos`), and `test` across the workspace.
-- `make serve` (`dart run sarus:server`) — Run the raw HTTP server (`PORT=3000 make serve` to override port).
+- `make serve` (`cd example && dart run bin/server.dart`) — Run the example server (`PORT=3000 make serve` to override port).
 - `make cli ARGS="--help"` (`dart run sarus_cli:sarus --help`) — Run the `sarus` CLI from the workspace.
 - `make activate-cli` — Globally activate `sarus_cli` so `sarus` is available on `PATH`.
 
@@ -44,3 +44,7 @@ Prefer the `Makefile` shortcuts or Melos directly:
   - Keep `dart format` clean (80-column formatting).
 - **Testing HTTP servers:** Bind `SarusServer(port: 0)` in tests for ephemeral ports and set `HttpClient()..findProxy = (_) => 'DIRECT'` so local test requests bypass environment HTTP proxies.
 - **Verification:** Run `make check` before finishing any code changes.
+
+## References
+
+- [dart-lang/shelf](https://github.com/dart-lang/shelf) — Official Dart HTTP middleware/server reference for low-level `dart:io` patterns and design inspiration (keep `sarus` independent unless explicitly decided otherwise).

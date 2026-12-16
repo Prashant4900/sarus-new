@@ -6,28 +6,30 @@ A minimal raw HTTP backend library built directly on `dart:io`'s `HttpServer`, m
 
 | Package | Path | Description |
 | --- | --- | --- |
-| `sarus` | `.` | Core raw HTTP server library and `bin/server.dart` entrypoint |
+| `sarus` | `.` | Core raw HTTP backend library (`SarusServer`, `SarusApplication`, `Sarus`) |
 | `sarus_cli` | `sarus_cli/` | CLI package exposing the `sarus` command (`bin/sarus.dart`) |
 
-## Running the Server
+## Running the Example Server
 
-Start the built-in server on port `8080` (or override with `PORT`):
+Start the [example](example/) app on port `8080` (or override with `PORT`):
 
 ```sh
-dart run sarus:server
+cd example
+dart pub get
+dart run bin/server.dart
 # or
-PORT=3000 dart run sarus:server
+PORT=3000 dart run bin/server.dart
 ```
 
-Default endpoints:
+Example endpoints:
 
-- `GET /` — `200 OK` (`text/plain`): `Hello from Sarus!`
+- `GET /` — `200 OK` (`application/json`): `{"message":"Hello from Sarus!"}`
 - `GET /health` — `200 OK` (`application/json`): `{"status":"ok"}`
 - Any other route — `404 Not Found` (`application/json`): `{"error":"Not Found"}`
 
 ## Library Usage
 
-Pass a custom `RequestHandler` to `SarusServer` to handle raw `HttpRequest` instances directly:
+Subclass `SarusApplication` inside `lib/` and start it with `Sarus.start`:
 
 ```dart
 import 'dart:convert';
@@ -35,28 +37,26 @@ import 'dart:io';
 
 import 'package:sarus/sarus.dart';
 
-Future<void> main() async {
-  final server = SarusServer(
-    handler: (request) async {
-      if (request.method == 'GET' && request.uri.path == '/') {
-        request.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.json
-          ..write(jsonEncode({'message': 'Hello from Sarus!'}));
-      } else {
-        request.response
-          ..statusCode = HttpStatus.notFound
-          ..headers.contentType = ContentType.json
-          ..write(jsonEncode({'error': 'Not Found'}));
-      }
+class App extends SarusApplication {
+  @override
+  Future<void> handleRequest(HttpRequest request) async {
+    if (request.method == 'GET' && request.uri.path == '/') {
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'message': 'Hello from Sarus!'}));
+    } else {
+      request.response
+        ..statusCode = HttpStatus.notFound
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'error': 'Not Found'}));
+    }
 
-      await request.response.close();
-    },
-  );
-
-  await server.start();
-  stdout.writeln('Listening on http://localhost:${server.port}');
+    await request.response.close();
+  }
 }
+
+Future<void> main() => Sarus.start(App());
 ```
 
 Uncaught exceptions thrown inside a `RequestHandler` are caught by `SarusServer`, logged to `stderr`, and answered with `500 Internal Server Error` when the response can still be written.

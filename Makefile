@@ -22,8 +22,8 @@ test: ## Run tests across all packages
 
 check: format-check analyze test ## Run format check, analyzer, and tests
 
-serve: ## Start the raw backend server (use PORT=3000 make serve to override)
-	dart run sarus:server
+serve: ## Start the example server (use PORT=3000 make serve to override)
+	cd example && dart run bin/server.dart
 
 cli: ## Run the sarus CLI from the workspace
 	dart run sarus_cli:sarus $(ARGS)
