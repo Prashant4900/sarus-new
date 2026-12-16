@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:example/main.dart';
-import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
 Future<(int, String)> _get(int port, String path) async {
@@ -18,21 +17,24 @@ Future<(int, String)> _get(int port, String path) async {
 }
 
 void main() {
-  group('example server', () {
+  group('example App', () {
     test('responds to /, /health, and 404 fallback', () async {
-      final server = SarusServer(port: 0, handler: handleRequest);
-      await server.start();
-      addTearDown(server.stop);
+      final app = App();
+      await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+      addTearDown(app.stop);
 
-      final (rootStatus, rootBody) = await _get(server.port, '/');
+      final (rootStatus, rootBody) = await _get(app.boundPort, '/');
       expect(rootStatus, HttpStatus.ok);
       expect(jsonDecode(rootBody), {'message': 'Hello from Sarus!'});
 
-      final (healthStatus, healthBody) = await _get(server.port, '/health');
+      final (healthStatus, healthBody) = await _get(app.boundPort, '/health');
       expect(healthStatus, HttpStatus.ok);
       expect(jsonDecode(healthBody), {'status': 'ok'});
 
-      final (missingStatus, missingBody) = await _get(server.port, '/missing');
+      final (missingStatus, missingBody) = await _get(
+        app.boundPort,
+        '/missing',
+      );
       expect(missingStatus, HttpStatus.notFound);
       expect(jsonDecode(missingBody), {'error': 'Not Found'});
     });

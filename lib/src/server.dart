@@ -22,7 +22,7 @@ class SarusServer {
   /// Pass `port: 0` to let the operating system assign an ephemeral port.
   new({Object? host, this._port = 8080, RequestHandler? handler})
     : host = host ?? InternetAddress.loopbackIPv4,
-      _handler = handler ?? _defaultHandler;
+      _handler = handler ?? defaultHandler;
 
   /// The address or hostname the server binds to when [start] is called.
   final Object host;
@@ -89,7 +89,8 @@ class SarusServer {
     }
   }
 
-  static Future<void> _defaultHandler(HttpRequest request) async {
+  /// Default fallback handler responding to `GET /`, `GET /health`, and `404`.
+  static Future<void> defaultHandler(HttpRequest request) async {
     final path = request.uri.path;
     final method = request.method;
 
