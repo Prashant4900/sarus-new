@@ -23,7 +23,7 @@ ArgParser buildParser() {
 
 void printUsage(ArgParser argParser) {
   stdout
-    ..writeln('Usage: dart sarus_cli.dart <flags> [arguments]')
+    ..writeln('Usage: sarus <flags> [arguments]')
     ..writeln(argParser.usage);
 }
 
@@ -39,7 +39,7 @@ void main(List<String> arguments) {
       return;
     }
     if (results.flag('version')) {
-      stdout.writeln('sarus_cli version: $version');
+      stdout.writeln('sarus version: $version');
       return;
     }
     if (results.flag('verbose')) {

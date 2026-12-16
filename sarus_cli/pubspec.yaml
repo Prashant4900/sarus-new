@@ -8,6 +8,9 @@ environment:
 
 resolution: workspace
 
+executables:
+  sarus: sarus
+
 # Add regular dependencies here.
 dependencies:
   args: ^2.7.0

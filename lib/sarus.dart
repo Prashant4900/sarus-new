@@ -1,8 +1,10 @@
-/// Support for doing something awesome.
+/// A minimal raw HTTP backend built directly on `dart:io`.
 ///
-/// More dartdocs go here.
+/// Start the built-in server with [SarusServer] or pass a custom
+/// [RequestHandler] to handle incoming [HttpRequest]s directly.
+///
+/// @docImport 'dart:io';
+/// @docImport 'src/server.dart';
 library;
 
-export 'src/sarus_base.dart';
-
-// TODO(sarus): Export any libraries intended for clients of this package.
+export 'src/server.dart';

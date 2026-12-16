@@ -1,5 +1,5 @@
 name: sarus
-description: A starting point for Dart libraries or applications.
+description: A lightweight raw HTTP backend library built on dart:io.
 version: 1.0.0
 # repository: https://github.com/my_org/my_repo
 
