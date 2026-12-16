@@ -49,6 +49,7 @@ void main() {
       expect(output, contains('create'));
       expect(output, contains('dev'));
       expect(output, contains('build'));
+      expect(output, contains('gen'));
       expect(output, contains('serve'));
     });
 

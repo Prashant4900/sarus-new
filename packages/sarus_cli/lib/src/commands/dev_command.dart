@@ -1,4 +1,5 @@
 import 'package:args/command_runner.dart';
+import 'package:sarus_cli/src/env_generator.dart';
 
 /// Dummy `dev` command for running the server with development hot restart.
 class DevCommand extends Command<int> {
@@ -16,6 +17,12 @@ class DevCommand extends Command<int> {
         abbr: 't',
         defaultsTo: 'bin/server.dart',
         help: 'Server entrypoint to run and watch.',
+      )
+      ..addOption(
+        'directory',
+        abbr: 'd',
+        defaultsTo: '.',
+        help: 'Project directory containing pubspec.yaml.',
       );
   }
 
@@ -30,6 +37,12 @@ class DevCommand extends Command<int> {
 
   @override
   Future<int> run() async {
+    final directory = argResults?.option('directory') ?? '.';
+    final envResult = await EnvGenerator.generateIfConfigured(directory);
+    if (envResult.changedFiles.isNotEmpty) {
+      _stdout.writeln('Generated ${envResult.changedFiles.join(', ')}.');
+    }
+
     final port = argResults?.option('port') ?? '8080';
     final target = argResults?.option('target') ?? 'bin/server.dart';
     _stdout.writeln(

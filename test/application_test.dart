@@ -4,13 +4,17 @@ import 'dart:io';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, String)> _get(int port, String path) async {
+Future<(int, String, HttpHeaders)> _request(
+  String method,
+  int port,
+  String path,
+) async {
   final client = HttpClient()..findProxy = (_) => 'DIRECT';
   try {
-    final request = await client.get('127.0.0.1', port, path);
+    final request = await client.open(method, '127.0.0.1', port, path);
     final response = await request.close();
     final body = await utf8.decodeStream(response);
-    return (response.statusCode, body);
+    return (response.statusCode, body, response.headers);
   } finally {
     client.close(force: true);
   }
@@ -18,8 +22,12 @@ Future<(int, String)> _get(int port, String path) async {
 
 class _DefaultApp extends SarusApplication;
 
-class _CustomApp extends SarusApplication {
+class _RoutedApp extends SarusApplication {
   bool setupCalled = false;
+
+  @override
+  CorsConfig? get cors =>
+      const CorsConfig(allowedOrigins: ['https://example.com']);
 
   @override
   Future<void> setup() async {
@@ -27,17 +35,19 @@ class _CustomApp extends SarusApplication {
   }
 
   @override
-  Future<void> handleRequest(HttpRequest request) async {
-    request.response
-      ..statusCode = HttpStatus.ok
-      ..write('custom:${request.uri.path}');
-    await request.response.close();
+  void routes(SarusRouter router) {
+    router
+      ..get('/', (_) => Response.text('home'))
+      ..post(
+        '/items',
+        (_) => Response.json({'created': true}, statusCode: 201),
+      );
   }
 }
 
 void main() {
   group('SarusApplication', () {
-    test('serves default routes and stops cleanly', () async {
+    test('serves built-in /health and 404 fallback', () async {
       final app = _DefaultApp();
       expect(app.isRunning, isFalse);
 
@@ -48,29 +58,65 @@ void main() {
       expect(app.isRunning, isTrue);
       expect(app.boundPort, server.port);
 
-      final (rootStatus, rootBody) = await _get(app.boundPort, '/');
-      expect(rootStatus, HttpStatus.ok);
-      expect(rootBody, 'Hello from Sarus!');
-
-      final (healthStatus, healthBody) = await _get(app.boundPort, '/health');
+      final (healthStatus, healthBody, healthHeaders) = await _request(
+        'GET',
+        app.boundPort,
+        '/health',
+      );
       expect(healthStatus, HttpStatus.ok);
       expect(jsonDecode(healthBody), {'status': 'ok'});
+      expect(healthHeaders.value('Access-Control-Allow-Origin'), isNull);
+
+      final (missingStatus, missingBody, _) = await _request(
+        'GET',
+        app.boundPort,
+        '/missing',
+      );
+      expect(missingStatus, HttpStatus.notFound);
+      expect(jsonDecode(missingBody), {'error': 'Not Found'});
 
       await app.stop();
       expect(app.isRunning, isFalse);
     });
 
-    test('runs setup, custom handler, and prevents double start', () async {
-      final app = _CustomApp();
+    test('runs setup, router, CORS, and prevents double start', () async {
+      final app = _RoutedApp();
       await app.start(host: InternetAddress.loopbackIPv4, port: 0);
       addTearDown(app.stop);
 
       expect(app.setupCalled, isTrue);
       await expectLater(() => app.start(port: 0), throwsStateError);
 
-      final (status, body) = await _get(app.boundPort, '/hello');
-      expect(status, HttpStatus.ok);
-      expect(body, 'custom:/hello');
+      final (homeStatus, homeBody, homeHeaders) = await _request(
+        'GET',
+        app.boundPort,
+        '/',
+      );
+      expect(homeStatus, HttpStatus.ok);
+      expect(homeBody, 'home');
+      expect(
+        homeHeaders.value('Access-Control-Allow-Origin'),
+        'https://example.com',
+      );
+
+      final (postStatus, postBody, _) = await _request(
+        'POST',
+        app.boundPort,
+        '/items',
+      );
+      expect(postStatus, HttpStatus.created);
+      expect(jsonDecode(postBody), {'created': true});
+
+      final (optionsStatus, _, optionsHeaders) = await _request(
+        'OPTIONS',
+        app.boundPort,
+        '/items',
+      );
+      expect(optionsStatus, HttpStatus.noContent);
+      expect(
+        optionsHeaders.value('Access-Control-Allow-Origin'),
+        'https://example.com',
+      );
     });
   });
 }

@@ -1,37 +1,34 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:sarus/sarus.dart';
+
+import 'config/app_config.dart';
 
 /// Example Sarus application.
 class App extends SarusApplication {
+  App({AppConfig? config}) : config = config ?? AppConfig();
+
+  final AppConfig config;
+
+  @override
+  Object get host => config.host;
+
+  @override
+  int get port => config.port;
+
+  @override
+  CorsConfig? get cors => config.cors;
+
   @override
   Future<void> setup() async {
-    // Initialize dependencies, configuration, or database connections here.
+    // Initialize dependencies, database connections, or custom configs here.
   }
 
   @override
-  Future<void> handleRequest(HttpRequest request) async {
-    final path = request.uri.path;
-    final method = request.method;
-
-    if (method == 'GET' && path == '/') {
-      request.response
-        ..statusCode = HttpStatus.ok
-        ..headers.contentType = ContentType.json
-        ..write(jsonEncode({'message': 'Hello from Sarus!'}));
-    } else if (method == 'GET' && path == '/health') {
-      request.response
-        ..statusCode = HttpStatus.ok
-        ..headers.contentType = ContentType.json
-        ..write(jsonEncode({'status': 'ok'}));
-    } else {
-      request.response
-        ..statusCode = HttpStatus.notFound
-        ..headers.contentType = ContentType.json
-        ..write(jsonEncode({'error': 'Not Found'}));
-    }
-
-    await request.response.close();
+  void routes(SarusRouter router) {
+    router.get('/', (request) {
+      return Response.json({
+        'message': 'Hello from Sarus!',
+        'env': config.env.appEnv,
+      });
+    });
   }
 }

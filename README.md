@@ -30,37 +30,26 @@ Example endpoints:
 
 ## Library Usage
 
-Subclass `SarusApplication` inside `lib/` and start it with `Sarus.start`:
+Subclass `SarusApplication` inside `lib/`, declare routes on `SarusRouter`, and group config with `SarusConfig` / `SarusEnv`:
 
 ```dart
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:sarus/sarus.dart';
 
 class App extends SarusApplication {
   @override
-  Future<void> handleRequest(HttpRequest request) async {
-    if (request.method == 'GET' && request.uri.path == '/') {
-      request.response
-        ..statusCode = HttpStatus.ok
-        ..headers.contentType = ContentType.json
-        ..write(jsonEncode({'message': 'Hello from Sarus!'}));
-    } else {
-      request.response
-        ..statusCode = HttpStatus.notFound
-        ..headers.contentType = ContentType.json
-        ..write(jsonEncode({'error': 'Not Found'}));
-    }
-
-    await request.response.close();
+  void routes(SarusRouter router) {
+    router.get('/', (_) => Response.json({'message': 'Hello from Sarus!'}));
   }
 }
 
 Future<void> main() => Sarus.start(App());
 ```
 
-Uncaught exceptions thrown inside a `RequestHandler` are caught by `SarusServer`, logged to `stderr`, and answered with `500 Internal Server Error` when the response can still be written.
+Built-in features handled automatically by `SarusApplication`:
+- `GET /health` (`{"status":"ok"}`) and `404` JSON fallback
+- CORS headers & `OPTIONS` preflight when `cors` (`CorsConfig`) is configured
+- Allowlisted, flavor-aware `.env` loading via `SarusEnv`
+- Graceful `SIGINT`/`SIGTERM` shutdown and `500` error isolation
 
 ## Development
 

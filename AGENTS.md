@@ -13,11 +13,13 @@ Guidance for AI coding assistants working in the `sarus` repository.
 ## Key Files
 
 - `pubspec.yaml` — Workspace root (`workspace: [packages/sarus_cli, packages/sarus_lint]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
-- `lib/sarus.dart` — Public library entrypoint exporting `src/application.dart` and `src/server.dart`.
-- `lib/src/application.dart` — `SarusApplication` base class and `Sarus.start` runner.
-- `lib/src/server.dart` — `SarusServer` and `RequestHandler` (`GET /`, `GET /health`, `404` fallback, `500` error isolation).
-- `example/` — Standalone starter app (`example/bin/server.dart` + `example/lib/main.dart`).
-- `test/server_test.dart`, `test/application_test.dart` — Integration tests for `SarusServer` and `SarusApplication`.
+- `lib/sarus.dart` — Public library entrypoint exporting `src/config/*`, `src/core/*`, and `src/http/*`.
+- `lib/src/core/application.dart` — `SarusApplication` base class and `Sarus.start` runner.
+- `lib/src/core/server.dart` — `SarusServer` and `RequestHandler` (`GET /`, `GET /health`, `404` fallback, `500` error isolation).
+- `lib/src/config/` — `SarusConfig` base class and `CorsConfig`.
+- `lib/src/http/` — `Response` and `SarusRouter`.
+- `example/` — Standalone starter app (`example/bin/server.dart` + `example/lib/main.dart` + `example/lib/config/`).
+- `test/server_test.dart`, `test/application_test.dart`, `test/config_test.dart` — Tests for `SarusServer`, `SarusApplication`, and `SarusConfig`.
 - `packages/sarus_cli/pubspec.yaml` — CLI package manifest (`resolution: workspace`, `executables: sarus: sarus`).
 - `packages/sarus_cli/bin/sarus.dart` — `sarus` CLI entrypoint.
 - `packages/sarus_lint/` — Lint package exposing `package:sarus_lint/analysis_options.yaml`.
