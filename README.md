@@ -7,7 +7,8 @@ A minimal raw HTTP backend library built directly on `dart:io`'s `HttpServer`, m
 | Package | Path | Description |
 | --- | --- | --- |
 | `sarus` | `.` | Core raw HTTP backend library (`SarusServer`, `SarusApplication`, `Sarus`) |
-| `sarus_cli` | `sarus_cli/` | CLI package exposing the `sarus` command (`bin/sarus.dart`) |
+| `sarus_cli` | `packages/sarus_cli/` | CLI package exposing the `sarus` command (`bin/sarus.dart`) |
+| `sarus_lint` | `packages/sarus_lint/` | Custom lint and analyzer rules extending `very_good_analysis` |
 
 ## Running the Example Server
 

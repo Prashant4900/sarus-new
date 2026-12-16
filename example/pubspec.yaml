@@ -10,5 +10,6 @@ dependencies:
     path: ..
 
 dev_dependencies:
+  sarus_lint:
+    path: ../packages/sarus_lint
   test: ^1.25.6
-  very_good_analysis: ^11.0.0

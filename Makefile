@@ -29,7 +29,7 @@ cli: ## Run the sarus CLI from the workspace
 	dart run sarus_cli:sarus $(ARGS)
 
 activate-cli: ## Globally activate sarus_cli so `sarus` is available on PATH
-	dart pub global activate --source path sarus_cli
+	dart pub global activate --source path packages/sarus_cli
 
 clean: ## Clean workspace build and tooling artifacts
 	dart run melos clean

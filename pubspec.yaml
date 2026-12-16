@@ -7,7 +7,8 @@ environment:
   sdk: ^3.14.3
 
 workspace:
-  - sarus_cli
+  - packages/sarus_cli
+  - packages/sarus_lint
 
 # Add regular dependencies here.
 dependencies:

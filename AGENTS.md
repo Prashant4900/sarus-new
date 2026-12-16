@@ -7,18 +7,20 @@ Guidance for AI coding assistants working in the `sarus` repository.
 `sarus` is a Dart Pub Workspace managed with Melos (`melos: ^8.10.2` configured in `pubspec.yaml`, no separate `melos.yaml`), targeting Dart SDK `^3.14.3`:
 
 - **`sarus`** (root `.`): Lightweight raw HTTP backend library built directly on `dart:io`'s `HttpServer` (`SarusServer`, `SarusApplication`, `Sarus`).
-- **`sarus_cli`** (`sarus_cli/`): Companion CLI package that exposes only the `sarus` executable (`executables: sarus: sarus` mapped to `sarus_cli/bin/sarus.dart`).
+- **`sarus_cli`** (`packages/sarus_cli/`): Companion CLI package that exposes only the `sarus` executable (`executables: sarus: sarus` mapped to `packages/sarus_cli/bin/sarus.dart`).
+- **`sarus_lint`** (`packages/sarus_lint/`): Custom lint and analyzer ruleset extending Dart's `lints` package for Sarus templates and user apps (`package:sarus_lint/analysis_options.yaml`).
 
 ## Key Files
 
-- `pubspec.yaml` — Workspace root (`workspace: [sarus_cli]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
+- `pubspec.yaml` — Workspace root (`workspace: [packages/sarus_cli, packages/sarus_lint]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
 - `lib/sarus.dart` — Public library entrypoint exporting `src/application.dart` and `src/server.dart`.
 - `lib/src/application.dart` — `SarusApplication` base class and `Sarus.start` runner.
 - `lib/src/server.dart` — `SarusServer` and `RequestHandler` (`GET /`, `GET /health`, `404` fallback, `500` error isolation).
 - `example/` — Standalone starter app (`example/bin/server.dart` + `example/lib/main.dart`).
 - `test/server_test.dart`, `test/application_test.dart` — Integration tests for `SarusServer` and `SarusApplication`.
-- `sarus_cli/pubspec.yaml` — CLI package manifest (`resolution: workspace`, `executables: sarus: sarus`).
-- `sarus_cli/bin/sarus.dart` — `sarus` CLI entrypoint.
+- `packages/sarus_cli/pubspec.yaml` — CLI package manifest (`resolution: workspace`, `executables: sarus: sarus`).
+- `packages/sarus_cli/bin/sarus.dart` — `sarus` CLI entrypoint.
+- `packages/sarus_lint/` — Lint package exposing `package:sarus_lint/analysis_options.yaml`.
 - `Makefile` — Shortcut commands for formatting, analysis, testing, and running the server/CLI.
 - `TODO.md` — Tracked upcoming work (including dev-only hot restart under `sarus dev`).
 
@@ -36,8 +38,8 @@ Prefer the `Makefile` shortcuts or Melos directly:
 ## Conventions & Guardrails
 
 - **Separation of concerns:** Keep `sarus` minimal and production-ready without file watchers or CLI dependencies. Development-only tooling (like `sarus dev` hot restart) belongs in `sarus_cli`.
-- **CLI naming:** Keep the package named `sarus_cli` and expose the executable only as `sarus` (`sarus_cli/bin/sarus.dart`). Do not add a `sarus` executable to the root `sarus` package.
-- **Linting & formatting:** Both packages use `package:very_good_analysis/analysis_options.yaml` with `dart analyze --fatal-infos`:
+- **CLI naming:** Keep the package named `sarus_cli` and expose the executable only as `sarus` (`packages/sarus_cli/bin/sarus.dart`). Do not add a `sarus` executable to the root `sarus` package.
+- **Linting & formatting:** Core packages (`sarus`, `sarus_cli`) use `package:very_good_analysis/analysis_options.yaml`, while `sarus_lint` (`package:sarus_lint/analysis_options.yaml`) is for templates and user apps (like `example/`). All packages run `dart analyze --fatal-infos`:
   - Add dartdoc (`///`) to all public APIs.
   - Prefer `final` locals, omit redundant local type annotations, and avoid `print()` (use `stdout`/`stderr`).
   - Use Dart 3.14 constructor shorthand (`new(...)`) and initializing formals where linted.

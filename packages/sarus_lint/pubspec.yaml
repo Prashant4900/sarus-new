@@ -1,0 +1,14 @@
+name: sarus_lint
+description: Custom lint and analyzer rules for Sarus packages and applications.
+version: 0.0.1
+
+environment:
+  sdk: ^3.14.3
+
+resolution: workspace
+
+dependencies:
+  lints: ^6.0.0
+
+dev_dependencies:
+  test: ^1.25.6

@@ -21,6 +21,6 @@ dart run sarus_cli:sarus --help
 Or activate globally to use the `sarus` command anywhere:
 
 ```sh
-dart pub global activate --source path sarus_cli
+dart pub global activate --source path packages/sarus_cli
 sarus --help
 ```
