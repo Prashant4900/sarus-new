@@ -1,0 +1,17 @@
+name: sarus_cli
+description: A sample command-line application with basic argument parsing.
+version: 0.0.1
+# repository: https://github.com/my_org/my_repo
+
+environment:
+  sdk: ^3.14.3
+
+resolution: workspace
+
+# Add regular dependencies here.
+dependencies:
+  args: ^2.7.0
+
+dev_dependencies:
+  test: ^1.25.6
+  very_good_analysis: ^11.0.0
