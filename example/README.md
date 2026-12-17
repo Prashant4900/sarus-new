@@ -64,6 +64,12 @@ Built-in and example endpoints:
 - `GET /auth/me` (Bearer `dev-token`) — `200 OK`: `{"user":"demo-user"}`
 - Any other route — `404 Not Found`: `{"error":"Not Found"}`
 
+## Build
+
+```sh
+dart run sarus_cli:sarus build -d example
+```
+
 ## Test & Analyze
 
 ```sh

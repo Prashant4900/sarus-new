@@ -9,7 +9,7 @@ CLI package for Sarus, exposing the `sarus` command (`bin/sarus.dart`).
 - `sarus module <name>` — Create a self-contained feature module (`router.dart`, `controller.dart`, optional `--endpoint` / `--middleware`).
 - `sarus gen-env` — Generate `lib/gen/env.g.dart` and `.env.example` from `pubspec.yaml` (`sarus.env`).
 - `sarus dev` — Sync env config and run the server in development mode with hot restart.
-- `sarus build` — Sync env config and build the server for production (dummy).
+- `sarus build` — Sync env config and build the server for production (AOT binary + optional `--docker` / `--image`).
 
 ## Usage
 

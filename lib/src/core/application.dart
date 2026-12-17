@@ -152,9 +152,12 @@ abstract final class Sarus {
   /// Starts [application] using `HOST` and `PORT` environment overrides when
   /// present, and shuts down gracefully on `SIGINT` or `SIGTERM`.
   static Future<void> start(SarusApplication application) async {
-    final rawPort = Platform.environment['PORT'];
-    final envPort = rawPort == null ? null : int.parse(rawPort);
-    final envHost = Platform.environment['HOST'];
+    final rawPort = Platform.environment['PORT']?.trim();
+    final envPort = (rawPort == null || rawPort.isEmpty)
+        ? null
+        : int.parse(rawPort);
+    final rawHost = Platform.environment['HOST']?.trim();
+    final envHost = (rawHost == null || rawHost.isEmpty) ? null : rawHost;
 
     final server = await application.start(host: envHost, port: envPort);
     application.logger.info(

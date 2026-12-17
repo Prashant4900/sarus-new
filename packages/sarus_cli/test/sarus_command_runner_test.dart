@@ -144,7 +144,7 @@ void main() {
       expect(files['pubspec.yaml'], contains('sdk: ^3.16.0'));
     });
 
-    test('validates dev command options and runs dummy build', () async {
+    test('validates dev and build command options', () async {
       expect(await runner.run(['dev', '--port', 'invalid']), 64);
       expect(stderrBuffer.toString(), contains('Invalid port "invalid"'));
 
@@ -170,12 +170,25 @@ void main() {
       expect(await runner.run(['dev', '--help']), 0);
       expect(runner.commands['dev']!.usage, contains('--flavor'));
 
-      stdoutBuffer.clear();
-      expect(await runner.run(['build', '--output', 'dist/app']), 0);
-      expect(
-        stdoutBuffer.toString(),
-        contains('[dummy] Would build production server to "dist/app".'),
-      );
+      expect(await runner.run(['build', '--help']), 0);
+      final buildUsage = runner.commands['build']!.usage;
+      expect(buildUsage, contains('--docker'));
+      expect(buildUsage, contains('--image'));
+      expect(buildUsage, contains('--target-os'));
+      expect(buildUsage, contains('--target-arch'));
+      expect(buildUsage, contains('--analyze'));
+
+      stderrBuffer.clear();
+      expect(await runner.run(['build', '-D', 'INVALID_DEFINE']), 64);
+      expect(stderrBuffer.toString(), contains('Invalid define'));
+
+      stderrBuffer.clear();
+      expect(await runner.run(['build', '-d', 'nonexistent_dir_xyz']), 64);
+      expect(stderrBuffer.toString(), contains('does not exist'));
+
+      stderrBuffer.clear();
+      expect(await runner.run(['build', '-d', missingEntrypointDir.path]), 64);
+      expect(stderrBuffer.toString(), contains('No "pubspec.yaml" found'));
     });
 
     test('returns exit code 64 for unknown commands', () async {

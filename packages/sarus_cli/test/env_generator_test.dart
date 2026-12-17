@@ -159,17 +159,28 @@ sarus:
         type: int
         default: 8080
 ''');
+      await File('${tempDir.path}/bin/server.dart').create(recursive: true);
+      await File('${tempDir.path}/.dart_tool/package_config.json')
+          .create(recursive: true);
 
       final stdoutBuffer = StringBuffer();
-      final runner = SarusCommandRunner(
+      final buildRunner = BuildRunner(
+        workingDirectory: tempDir.path,
         stdoutSink: stdoutBuffer,
         stderrSink: StringBuffer(),
+        processRunner: (_, _, {workingDirectory, environment}) async {
+          return ProcessResult(0, 0, '', '');
+        },
       );
 
-      expect(await runner.run(['build', '-d', tempDir.path]), 0);
+      final result = await buildRunner.run();
+      expect(
+        result.generatedEnvFiles,
+        unorderedEquals(['lib/gen/env.g.dart', '.env.example']),
+      );
       expect(
         stdoutBuffer.toString(),
-        contains('Generated lib/gen/env.g.dart, .env.example.'),
+        contains('[sarus] Synced env files: lib/gen/env.g.dart, .env.example.'),
       );
       expect(
         File('${tempDir.path}/${EnvGenerator.generatedDartPath}').existsSync(),
