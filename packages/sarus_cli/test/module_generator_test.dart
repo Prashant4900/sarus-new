@@ -39,7 +39,13 @@ void main() {
         final code = await runner.run(['module', 'users', '-d', tempDir.path]);
         expect(code, 0);
         expect(stderrBuffer.toString(), isEmpty);
-        expect(stdoutBuffer.toString(), contains('UsersRouter()'));
+        expect(
+          stdoutBuffer.toString(),
+          allOf(
+            contains('Created module "users" in lib/users.'),
+            contains('UsersRouter()'),
+          ),
+        );
 
         final routerFile = File('${tempDir.path}/lib/users/router.dart');
         final controllerFile = File(

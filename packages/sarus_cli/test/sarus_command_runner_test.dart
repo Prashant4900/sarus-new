@@ -84,7 +84,12 @@ void main() {
         expect(okCode, 0);
         expect(
           stdoutBuffer.toString(),
-          contains('Created Sarus project "my_app" at "$outputDir".'),
+          allOf(
+            contains('Created Sarus project "my_app" in $outputDir.'),
+            contains('  cd $outputDir'),
+            contains('  dart pub get'),
+            contains('  sarus dev'),
+          ),
         );
         expect(File('$outputDir/pubspec.yaml').existsSync(), isTrue);
         expect(
@@ -101,6 +106,14 @@ void main() {
         expect(File('$outputDir/lib/gen/env.g.dart').existsSync(), isTrue);
         expect(File('$outputDir/.env.example').existsSync(), isTrue);
         expect(File('$outputDir/test/server_test.dart').existsSync(), isTrue);
+        expect(
+          File('$outputDir/README.md').readAsStringSync(),
+          allOf(
+            contains('sarus dev'),
+            contains('sarus gen-env'),
+            contains('sarus module'),
+          ),
+        );
         expect(Directory('$outputDir/lib/auth').existsSync(), isFalse);
         expect(
           File('$outputDir/bin/server.dart').readAsStringSync(),
@@ -131,15 +144,31 @@ void main() {
       expect(files['pubspec.yaml'], contains('sdk: ^3.16.0'));
     });
 
-    test('runs dummy dev and build commands', () async {
-      expect(await runner.run(['dev', '--port', '3000']), 0);
-      expect(
-        stdoutBuffer.toString(),
-        contains(
-          '[dummy] Would start Sarus dev server for "bin/server.dart" '
-          'on port 3000.',
-        ),
+    test('validates dev command options and runs dummy build', () async {
+      expect(await runner.run(['dev', '--port', 'invalid']), 64);
+      expect(stderrBuffer.toString(), contains('Invalid port "invalid"'));
+
+      stderrBuffer.clear();
+      expect(await runner.run(['dev', '--debounce', '-1']), 64);
+      expect(stderrBuffer.toString(), contains('Invalid debounce "-1"'));
+
+      stderrBuffer.clear();
+      expect(await runner.run(['dev', '-d', 'nonexistent_dir_xyz']), 64);
+      expect(stderrBuffer.toString(), contains('does not exist'));
+
+      final missingEntrypointDir = await Directory.systemTemp.createTemp(
+        'sarus_no_entry_',
       );
+      addTearDown(() => missingEntrypointDir.delete(recursive: true));
+      stderrBuffer.clear();
+      expect(await runner.run(['dev', '-d', missingEntrypointDir.path]), 64);
+      expect(
+        stderrBuffer.toString(),
+        contains('Server entrypoint "bin/server.dart" not found'),
+      );
+
+      expect(await runner.run(['dev', '--help']), 0);
+      expect(runner.commands['dev']!.usage, contains('--flavor'));
 
       stdoutBuffer.clear();
       expect(await runner.run(['build', '--output', 'dist/app']), 0);

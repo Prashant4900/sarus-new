@@ -44,7 +44,9 @@ class CreateCommand extends Command<int> {
     final output = argResults?.option('output') ?? projectName;
     final targetDir = Directory(output);
     if (targetDir.existsSync() && targetDir.listSync().isNotEmpty) {
-      usageException('Target directory "$output" already exists.');
+      usageException(
+        'Target directory "$output" already exists and is not empty.',
+      );
     }
 
     final files = buildProjectTemplate(projectName);
@@ -55,14 +57,15 @@ class CreateCommand extends Command<int> {
     }
 
     await EnvGenerator.generateIfConfigured(targetDir.path);
+    final location = output == projectName ? './$output' : output;
 
     _stdout
-      ..writeln('Created Sarus project "$projectName" at "$output".')
+      ..writeln('Created Sarus project "$projectName" in $location.')
       ..writeln()
       ..writeln('Next steps:')
       ..writeln('  cd $output')
       ..writeln('  dart pub get')
-      ..writeln('  dart run bin/server.dart');
+      ..writeln('  sarus dev');
     return 0;
   }
 }

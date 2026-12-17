@@ -52,6 +52,7 @@ Built-in capabilities:
 - `SarusController` (grouped routes) and optional verb-per-method `SarusEndpoint` (`get`, `post`, `put`, `patch`, `delete`, automatic `405`)
 - Reusable `SarusMiddleware` (`App → Router → Controller → Endpoint/Route`) and typed `HttpException` JSON responses
 - `SarusConfig`, `CorsConfig` (`OPTIONS` preflight + headers), and allowlisted flavor-aware `.env` loading via `SarusEnv`
+- Request activity & lifecycle logging via `SarusLogger` and `LoggingMiddleware`
 - Built-in `GET /health`, `404` fallback, `500` error isolation, and graceful `SIGINT`/`SIGTERM` shutdown
 
 ## Development

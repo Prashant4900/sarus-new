@@ -1,7 +1,6 @@
 import 'package:sarus/sarus.dart';
 
 import 'config/app_config.dart';
-import 'user/router.dart';
 
 /// Root Sarus application.
 class App extends SarusApplication {
@@ -17,9 +16,6 @@ class App extends SarusApplication {
 
   @override
   CorsConfig? get cors => config.cors;
-
-  @override
-  List<SarusRouter> get routers => [UserRouter()];
 
   @override
   void routes(SarusRouter router) {

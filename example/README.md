@@ -48,8 +48,13 @@ APP_ENV=staging PORT=3000 dart run bin/server.dart
 
 ```sh
 dart pub get
+# Run with hot restart (`make activate-cli`, or from repo root: dart run sarus_cli:sarus dev -d example):
+sarus dev
+# Or run the server directly:
 dart run bin/server.dart
 ```
+
+Lifecycle events and incoming HTTP requests are logged automatically by `SarusApplication` via `SarusLogger` and `LoggingMiddleware`.
 
 Built-in and example endpoints:
 

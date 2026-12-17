@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:sarus/src/logging/sarus_logger.dart';
+
 /// A callback that processes an incoming raw [HttpRequest].
 ///
 /// Handlers are responsible for writing the response status, headers, and body,
@@ -20,15 +22,21 @@ class SarusServer {
   ///
   /// Defaults [host] to [InternetAddress.loopbackIPv4] and [port] to `8080`.
   /// Pass `port: 0` to let the operating system assign an ephemeral port.
-  new({Object? host, this._port = 8080, RequestHandler? handler})
-    : host = host ?? InternetAddress.loopbackIPv4,
-      _handler = handler ?? defaultHandler;
+  new({
+    Object? host,
+    this._port = 8080,
+    RequestHandler? handler,
+    SarusLogger? logger,
+  }) : host = host ?? InternetAddress.loopbackIPv4,
+       _handler = handler ?? defaultHandler,
+       _logger = logger ?? const SarusLogger();
 
   /// The address or hostname the server binds to when [start] is called.
   final Object host;
 
   final int _port;
   final RequestHandler _handler;
+  final SarusLogger _logger;
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _subscription;
 
@@ -72,10 +80,11 @@ class SarusServer {
     try {
       await _handler(request);
     } on Object catch (error, stackTrace) {
-      stderr
-        ..writeln('Unhandled error handling ${request.method} ${request.uri}:')
-        ..writeln(error)
-        ..writeln(stackTrace);
+      _logger.error(
+        'Unhandled error handling ${request.method} ${request.uri}',
+        error,
+        stackTrace,
+      );
 
       try {
         request.response

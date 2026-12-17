@@ -43,8 +43,10 @@ void main() {
     });
 
     test('supports custom handler and isolates unhandled errors', () async {
+      final errorLogs = StringBuffer();
       final server = SarusServer(
         port: 0,
+        logger: SarusLogger(includeTimestamp: false, stderrSink: errorLogs),
         handler: (request) async {
           if (request.uri.path == '/boom') {
             throw StateError('boom');
@@ -62,6 +64,10 @@ void main() {
       final (boomStatus, boomBody) = await _get(server.port, '/boom');
       expect(boomStatus, HttpStatus.internalServerError);
       expect(jsonDecode(boomBody), {'error': 'Internal Server Error'});
+      expect(
+        errorLogs.toString(),
+        contains('Unhandled error handling GET /boom'),
+      );
 
       final (okStatus, okBody) = await _get(server.port, '/ping');
       expect(okStatus, HttpStatus.ok);

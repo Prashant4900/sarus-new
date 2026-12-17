@@ -7,6 +7,8 @@ import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/http/request.dart';
 import 'package:sarus/src/http/response.dart';
+import 'package:sarus/src/logging/logging_middleware.dart';
+import 'package:sarus/src/logging/sarus_logger.dart';
 import 'package:sarus/src/routing/controller.dart';
 import 'package:sarus/src/routing/router.dart';
 
@@ -14,7 +16,7 @@ import 'package:sarus/src/routing/router.dart';
 ///
 /// Subclass [SarusApplication] inside `lib/` to wire [routers], [controllers],
 /// [routes], and [middlewares], initialize dependencies in [setup], and
-/// optionally configure [cors], [host], or [port].
+/// optionally configure [cors], [logger], [logRequests], [host], or [port].
 abstract class SarusApplication {
   SarusServer? _server;
   CompiledRouter? _compiledRouter;
@@ -27,6 +29,13 @@ abstract class SarusApplication {
 
   /// Optional CORS configuration applied automatically to all responses.
   CorsConfig? get cors => null;
+
+  /// Logger used for server lifecycle, request activity, and error logs.
+  SarusLogger get logger => const SarusLogger();
+
+  /// Whether incoming requests are automatically logged via
+  /// [LoggingMiddleware].
+  bool get logRequests => true;
 
   /// Global middlewares applied to every incoming request.
   List<SarusMiddleware> get middlewares => const [];
@@ -51,38 +60,42 @@ abstract class SarusApplication {
 
   /// Handles an incoming raw [HttpRequest].
   ///
-  /// Applies [cors], responds to `OPTIONS` preflight requests, runs matched
-  /// route/middleware pipelines, converts [HttpException]s into JSON error
-  /// responses, and provides built-in `GET /health` and `404` fallback.
+  /// Applies [cors], logs request activity when [logRequests] is `true`,
+  /// responds to `OPTIONS` preflight requests, runs matched route/middleware
+  /// pipelines, converts [HttpException]s into JSON error responses, and
+  /// provides built-in `GET /health` and `404` fallback.
   Future<void> handleRequest(HttpRequest rawRequest) async {
     final corsConfig = cors;
     corsConfig?.applyTo(rawRequest.response);
 
-    if (corsConfig != null && rawRequest.method == 'OPTIONS') {
-      await const Response.empty().writeTo(rawRequest.response);
-      return;
-    }
-
     final request = Request(rawRequest);
     final match = _compiledRouter?.match(request.method, request.uri.path);
 
-    Response response;
-    try {
-      if (match != null) {
-        response = await match.handler(request.withParams(match.params));
-      } else {
+    Future<Response> dispatch(Request req) async {
+      try {
+        if (corsConfig != null && req.method == 'OPTIONS') {
+          return const Response.empty();
+        }
+        if (match != null) {
+          return await match.handler(req.withParams(match.params));
+        }
         final fallback = composeMiddlewares(
           middlewares,
           (_) => Response.json({
             'error': 'Not Found',
           }, statusCode: HttpStatus.notFound),
         );
-        response = await fallback(request);
+        return await fallback(req);
+      } on HttpException catch (error) {
+        return error.toResponse();
       }
-    } on HttpException catch (error) {
-      response = error.toResponse();
     }
 
+    final pipeline = logRequests
+        ? LoggingMiddleware(logger: logger).handle(request, dispatch)
+        : dispatch(request);
+
+    final response = await pipeline;
     await response.writeTo(rawRequest.response);
   }
 
@@ -114,6 +127,7 @@ abstract class SarusApplication {
       host: host ?? this.host,
       port: port ?? this.port,
       handler: handleRequest,
+      logger: logger,
     );
     await server.start();
     _server = server;
@@ -143,7 +157,9 @@ abstract final class Sarus {
     final envHost = Platform.environment['HOST'];
 
     final server = await application.start(host: envHost, port: envPort);
-    stdout.writeln('Sarus server listening on http://localhost:${server.port}');
+    application.logger.info(
+      'Sarus server listening on http://localhost:${server.port}',
+    );
 
     final shutdownCompleter = Completer<void>();
 
@@ -164,6 +180,6 @@ abstract final class Sarus {
     await sigintSub.cancel();
     await sigtermSub?.cancel();
     await application.stop();
-    stdout.writeln('Sarus server stopped.');
+    application.logger.info('Sarus server stopped.');
   }
 }

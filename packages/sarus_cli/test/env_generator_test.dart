@@ -143,7 +143,7 @@ sarus:
       expect(stdoutBuffer.toString(), contains('Env files up to date'));
     });
 
-    test('dev and build sync env when configured', () async {
+    test('build syncs env when configured', () async {
       final tempDir = await Directory.systemTemp.createTemp('sarus_hooks_');
       addTearDown(() => tempDir.delete(recursive: true));
 
@@ -166,7 +166,7 @@ sarus:
         stderrSink: StringBuffer(),
       );
 
-      expect(await runner.run(['dev', '-d', tempDir.path]), 0);
+      expect(await runner.run(['build', '-d', tempDir.path]), 0);
       expect(
         stdoutBuffer.toString(),
         contains('Generated lib/gen/env.g.dart, .env.example.'),
@@ -174,14 +174,6 @@ sarus:
       expect(
         File('${tempDir.path}/${EnvGenerator.generatedDartPath}').existsSync(),
         isTrue,
-      );
-
-      await File('${tempDir.path}/${EnvGenerator.generatedDartPath}').delete();
-      stdoutBuffer.clear();
-      expect(await runner.run(['build', '-d', tempDir.path]), 0);
-      expect(
-        stdoutBuffer.toString(),
-        contains('Generated lib/gen/env.g.dart.'),
       );
     });
   });

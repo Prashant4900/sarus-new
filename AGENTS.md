@@ -13,10 +13,11 @@ Guidance for AI coding assistants working in the `sarus` repository.
 ## Key Files
 
 - `pubspec.yaml` — Workspace root (`workspace: [packages/sarus_cli, packages/sarus_lint]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
-- `lib/sarus.dart` — Public library entrypoint exporting `src/config/`, `src/core/`, `src/http/`, and `src/routing/` subsystem barrels.
+- `lib/sarus.dart` — Public library entrypoint exporting `src/config/`, `src/core/`, `src/http/`, `src/logging/`, and `src/routing/` subsystem barrels.
 - `lib/src/core/` — `SarusApplication`, `Sarus.start`, and `SarusServer` (`GET /`, `GET /health`, `404` fallback, `500` error isolation).
 - `lib/src/config/` — `SarusConfig`, `CorsConfig`, and `SarusEnv`.
 - `lib/src/http/` — `Request`, `Response`, `SarusMiddleware`, and `HttpException`.
+- `lib/src/logging/` — `SarusLogger`, `LogLevel`, and `LoggingMiddleware`.
 - `lib/src/routing/` — `SarusRouter`, `SarusController`, and `SarusEndpoint`.
 - `example/` — Standalone starter app (`example/bin/server.dart` + `example/lib/main.dart` + `example/lib/config/` + `example/lib/auth/`).
 - `test/` — Tests (`server_test.dart`, `application_test.dart`, `config_test.dart`, `env_test.dart`, `router_test.dart`).

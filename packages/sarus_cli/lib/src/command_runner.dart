@@ -30,7 +30,7 @@ class SarusCommandRunner extends CommandRunner<int> {
       );
 
     addCommand(CreateCommand(stdoutSink: _stdout));
-    addCommand(DevCommand(stdoutSink: _stdout));
+    addCommand(DevCommand(stdoutSink: _stdout, stderrSink: _stderr));
     addCommand(BuildCommand(stdoutSink: _stdout));
     addCommand(GenEnvCommand(stdoutSink: _stdout));
     addCommand(ModuleCommand(stdoutSink: _stdout));

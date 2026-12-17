@@ -67,7 +67,9 @@ class ModuleCommand extends Command<int> {
 
     final moduleDir = Directory('$directory/lib/$moduleName');
     if (moduleDir.existsSync() && moduleDir.listSync().isNotEmpty) {
-      usageException('Module directory "lib/$moduleName" already exists.');
+      usageException(
+        'Module directory "lib/$moduleName" already exists and is not empty.',
+      );
     }
 
     final files = buildModuleTemplate(
@@ -77,20 +79,17 @@ class ModuleCommand extends Command<int> {
       includeMiddleware: includeMiddleware,
     );
 
-    final created = <String>[];
     for (final entry in files.entries) {
       final file = File('${moduleDir.path}/${entry.key}');
       await file.parent.create(recursive: true);
       await file.writeAsString(entry.value);
-      created.add('lib/$moduleName/${entry.key}');
     }
 
     final pascal = toPascalCase(moduleName);
     _stdout
-      ..writeln('Created module "$moduleName":')
-      ..writeln('  ${created.join(', ')}')
+      ..writeln('Created module "$moduleName" in lib/$moduleName.')
       ..writeln()
-      ..writeln('Mount ${pascal}Router() in App.routers inside lib/main.dart:')
+      ..writeln('Mount ${pascal}Router() in lib/main.dart:')
       ..writeln("  import '$moduleName/router.dart';");
     return 0;
   }
