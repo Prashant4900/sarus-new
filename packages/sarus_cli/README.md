@@ -5,11 +5,11 @@ CLI package for Sarus, exposing the `sarus` command (`bin/sarus.dart`).
 ## Commands
 
 - `sarus --version` (`-v` for Dart SDK details) — Print the CLI version.
-- `sarus gen env` — Generate `lib/gen/env.g.dart` and `.env.example` from `pubspec.yaml` (`sarus.env`).
-- `sarus create <name>` — Create a new Sarus project (dummy).
+- `sarus create <name>` — Create a simple starter Sarus backend project.
+- `sarus module <name>` — Create a self-contained feature module (`router.dart`, `controller.dart`, optional `--endpoint` / `--middleware`).
+- `sarus gen-env` — Generate `lib/gen/env.g.dart` and `.env.example` from `pubspec.yaml` (`sarus.env`).
 - `sarus dev` — Sync env config and run the server in development mode (dummy).
 - `sarus build` — Sync env config and build the server for production (dummy).
-- `sarus serve` — Sync env config and run the Sarus HTTP server (dummy).
 
 ## Usage
 

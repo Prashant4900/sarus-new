@@ -18,7 +18,7 @@ class GenEnvCommand extends Command<int> {
   final StringSink _stdout;
 
   @override
-  String get name => 'env';
+  String get name => 'gen-env';
 
   @override
   String get description =>
@@ -42,7 +42,7 @@ class GenEnvCommand extends Command<int> {
         _stdout.writeln(
           'No "sarus.env" configuration found in "$pubspecPath". '
           'Add a "sarus: env:" section or pass -d <dir> '
-          '(for example, "sarus gen env -d example").',
+          '(for example, "sarus gen-env -d example").',
         );
       }
       return 0;

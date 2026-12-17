@@ -49,30 +49,89 @@ void main() {
       expect(output, contains('create'));
       expect(output, contains('dev'));
       expect(output, contains('build'));
-      expect(output, contains('gen'));
-      expect(output, contains('serve'));
+      expect(output, contains('gen-env'));
+      expect(output, contains('module'));
+      expect(runner.commands.containsKey('serve'), isFalse);
     });
 
-    test('runs dummy create command and validates missing name', () async {
-      final failCode = await runner.run(['create']);
-      expect(failCode, 64);
-      expect(
-        stderrBuffer.toString(),
-        contains('Missing required project name.'),
-      );
+    test(
+      'scaffolds simple starter project and validates create inputs',
+      () async {
+        final missingCode = await runner.run(['create']);
+        expect(missingCode, 64);
+        expect(
+          stderrBuffer.toString(),
+          contains('Missing required project name.'),
+        );
 
-      stdoutBuffer.clear();
-      stderrBuffer.clear();
+        stderrBuffer.clear();
+        final invalidCode = await runner.run(['create', 'My-App']);
+        expect(invalidCode, 64);
+        expect(stderrBuffer.toString(), contains('Invalid project name'));
 
-      final okCode = await runner.run(['create', 'my_app']);
-      expect(okCode, 0);
-      expect(
-        stdoutBuffer.toString(),
-        contains('[dummy] Would create Sarus project "my_app" at "my_app".'),
-      );
+        final tempDir = await Directory.systemTemp.createTemp('sarus_create_');
+        addTearDown(() async {
+          if (tempDir.existsSync()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+
+        final outputDir = '${tempDir.path}/my_app';
+        stdoutBuffer.clear();
+        stderrBuffer.clear();
+
+        final okCode = await runner.run(['create', 'my_app', '-o', outputDir]);
+        expect(okCode, 0);
+        expect(
+          stdoutBuffer.toString(),
+          contains('Created Sarus project "my_app" at "$outputDir".'),
+        );
+        expect(File('$outputDir/pubspec.yaml').existsSync(), isTrue);
+        expect(
+          File('$outputDir/pubspec.yaml').readAsStringSync(),
+          contains('sdk: ^${detectSdkVersion()}'),
+        );
+        expect(File('$outputDir/analysis_options.yaml').existsSync(), isTrue);
+        expect(File('$outputDir/bin/server.dart').existsSync(), isTrue);
+        expect(File('$outputDir/lib/main.dart').existsSync(), isTrue);
+        expect(
+          File('$outputDir/lib/config/app_config.dart').existsSync(),
+          isTrue,
+        );
+        expect(File('$outputDir/lib/gen/env.g.dart').existsSync(), isTrue);
+        expect(File('$outputDir/.env.example').existsSync(), isTrue);
+        expect(File('$outputDir/test/server_test.dart').existsSync(), isTrue);
+        expect(Directory('$outputDir/lib/auth').existsSync(), isFalse);
+        expect(
+          File('$outputDir/bin/server.dart').readAsStringSync(),
+          contains("import 'package:my_app/main.dart';"),
+        );
+        expect(
+          File('$outputDir/lib/main.dart').readAsStringSync(),
+          contains("'message': 'Hello from Sarus!'"),
+        );
+
+        stderrBuffer.clear();
+        final existsCode = await runner.run([
+          'create',
+          'my_app',
+          '-o',
+          outputDir,
+        ]);
+        expect(existsCode, 64);
+        expect(stderrBuffer.toString(), contains('already exists'));
+      },
+    );
+
+    test('detects system Dart SDK version for project template', () {
+      expect(detectSdkVersion('3.15.2 (stable) on "linux_x64"'), '3.15.2');
+      expect(detectSdkVersion('unexpected'), '3.14.3');
+
+      final files = buildProjectTemplate('custom_app', sdkVersion: '3.16.0');
+      expect(files['pubspec.yaml'], contains('sdk: ^3.16.0'));
     });
 
-    test('runs dummy dev, build, and serve commands', () async {
+    test('runs dummy dev and build commands', () async {
       expect(await runner.run(['dev', '--port', '3000']), 0);
       expect(
         stdoutBuffer.toString(),
@@ -87,13 +146,6 @@ void main() {
       expect(
         stdoutBuffer.toString(),
         contains('[dummy] Would build production server to "dist/app".'),
-      );
-
-      stdoutBuffer.clear();
-      expect(await runner.run(['serve', '--port', '9090']), 0);
-      expect(
-        stdoutBuffer.toString(),
-        contains('[dummy] Would start Sarus server on port 9090.'),
       );
     });
 

@@ -28,7 +28,7 @@ example/
 
 ## Environment & Flavors
 
-Allowed variables and flavor mappings are declared in `pubspec.yaml` under `sarus.env`. Running `sarus gen env` (or `sarus dev` / `sarus serve` / `sarus build`) generates `lib/gen/env.g.dart` and `.env.example`.
+Allowed variables and flavor mappings are declared in `pubspec.yaml` under `sarus.env`. Running `sarus gen-env` (or `sarus dev` / `sarus build`) generates `lib/gen/env.g.dart` and `.env.example`.
 
 `.env` files are optional. Only declared variables are loaded, and real OS environment variables always override `.env` files:
 
@@ -38,8 +38,8 @@ Allowed variables and flavor mappings are declared in `pubspec.yaml` under `saru
 
 ```sh
 # With sarus globally activated (`make activate-cli`), or from repo root:
-# dart run sarus_cli:sarus gen env -d example
-sarus gen env
+# dart run sarus_cli:sarus gen-env -d example
+sarus gen-env
 cp .env.example .env
 APP_ENV=staging PORT=3000 dart run bin/server.dart
 ```

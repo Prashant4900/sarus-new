@@ -5,8 +5,8 @@ import 'package:args/command_runner.dart';
 import 'package:sarus_cli/src/commands/build_command.dart';
 import 'package:sarus_cli/src/commands/create_command.dart';
 import 'package:sarus_cli/src/commands/dev_command.dart';
-import 'package:sarus_cli/src/commands/gen_command.dart';
-import 'package:sarus_cli/src/commands/serve_command.dart';
+import 'package:sarus_cli/src/commands/gen_env_command.dart';
+import 'package:sarus_cli/src/commands/module_command.dart';
 import 'package:sarus_cli/src/version.dart';
 
 /// Top-level command runner for the `sarus` CLI.
@@ -32,8 +32,8 @@ class SarusCommandRunner extends CommandRunner<int> {
     addCommand(CreateCommand(stdoutSink: _stdout));
     addCommand(DevCommand(stdoutSink: _stdout));
     addCommand(BuildCommand(stdoutSink: _stdout));
-    addCommand(GenCommand(stdoutSink: _stdout));
-    addCommand(ServeCommand(stdoutSink: _stdout));
+    addCommand(GenEnvCommand(stdoutSink: _stdout));
+    addCommand(ModuleCommand(stdoutSink: _stdout));
   }
 
   final StringSink _stdout;

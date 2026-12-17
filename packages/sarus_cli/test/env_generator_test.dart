@@ -28,7 +28,7 @@ environment:
         stdoutSink: stdoutBuffer,
         stderrSink: StringBuffer(),
       );
-      expect(await runner.run(['gen', 'env', '-d', tempDir.path]), 0);
+      expect(await runner.run(['gen-env', '-d', tempDir.path]), 0);
       expect(
         stdoutBuffer.toString(),
         contains(
@@ -36,7 +36,7 @@ environment:
           '"${tempDir.path}/pubspec.yaml".',
         ),
       );
-      expect(stdoutBuffer.toString(), contains('sarus gen env -d example'));
+      expect(stdoutBuffer.toString(), contains('sarus gen-env -d example'));
     });
 
     test('generates env.g.dart and .env.example from sarus.env', () async {
@@ -84,7 +84,7 @@ sarus:
         stderrSink: stderrBuffer,
       );
 
-      expect(await runner.run(['gen', 'env', '-d', tempDir.path]), 0);
+      expect(await runner.run(['gen-env', '-d', tempDir.path]), 0);
       expect(stderrBuffer.toString(), isEmpty);
       expect(
         stdoutBuffer.toString(),
@@ -139,11 +139,11 @@ sarus:
 
       // Second run is idempotent and writes no files.
       stdoutBuffer.clear();
-      expect(await runner.run(['gen', 'env', '-d', tempDir.path]), 0);
+      expect(await runner.run(['gen-env', '-d', tempDir.path]), 0);
       expect(stdoutBuffer.toString(), contains('Env files up to date'));
     });
 
-    test('serve, dev, and build sync env when configured', () async {
+    test('dev and build sync env when configured', () async {
       final tempDir = await Directory.systemTemp.createTemp('sarus_hooks_');
       addTearDown(() => tempDir.delete(recursive: true));
 
@@ -166,7 +166,7 @@ sarus:
         stderrSink: StringBuffer(),
       );
 
-      expect(await runner.run(['serve', '-d', tempDir.path]), 0);
+      expect(await runner.run(['dev', '-d', tempDir.path]), 0);
       expect(
         stdoutBuffer.toString(),
         contains('Generated lib/gen/env.g.dart, .env.example.'),
@@ -174,14 +174,6 @@ sarus:
       expect(
         File('${tempDir.path}/${EnvGenerator.generatedDartPath}').existsSync(),
         isTrue,
-      );
-
-      await File('${tempDir.path}/${EnvGenerator.generatedDartPath}').delete();
-      stdoutBuffer.clear();
-      expect(await runner.run(['dev', '-d', tempDir.path]), 0);
-      expect(
-        stdoutBuffer.toString(),
-        contains('Generated lib/gen/env.g.dart.'),
       );
 
       await File('${tempDir.path}/${EnvGenerator.generatedDartPath}').delete();

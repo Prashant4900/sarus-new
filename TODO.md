@@ -2,6 +2,7 @@
 
 ## Phase 2 — CLI & Developer Tooling
 
+- [x] **Project scaffolding (`sarus create <name>`)**: Generate a simple starter Sarus project (`bin/server.dart`, `lib/main.dart`, `lib/config/app_config.dart`, `lib/gen/env.g.dart`).
+- [x] **Module scaffolding (`sarus module <name>`)**: Generate a self-contained feature module (`router.dart`, `controller.dart`, optional `endpoint.dart` & `middleware.dart`).
 - [ ] **Dev-only hot restart (`sarus dev`)**: Add a `dev` command to `sarus_cli` (invoked via `sarus dev`) that watches `.dart` files and `pubspec.yaml`, debounces saves, gracefully stops the running server process, and restarts it with clean state (excluded from production builds/runtime).
-- [ ] **Project scaffolding (`sarus create <name>`)**: Generate a starter Sarus project matching the `example/` template structure.
-- [ ] **Run & build commands (`sarus serve`, `sarus build`)**: Wire `serve` to run the project entrypoint and `build` to compile production binaries (`dart compile exe`).
+- [ ] **Build command (`sarus build`)**: Compile production binaries (`dart compile exe bin/server.dart`).

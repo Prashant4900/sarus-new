@@ -1,6 +1,10 @@
-import 'package:args/command_runner.dart';
+import 'dart:io';
 
-/// Dummy `create` command for scaffolding a new Sarus project.
+import 'package:args/command_runner.dart';
+import 'package:sarus_cli/src/env_generator.dart';
+import 'package:sarus_cli/src/templates/project_template.dart';
+
+/// Scaffolds a simple starter Sarus backend project.
 class CreateCommand extends Command<int> {
   /// Creates a [CreateCommand] writing output to [stdoutSink].
   new({required StringSink stdoutSink}) : _stdout = stdoutSink {
@@ -17,7 +21,7 @@ class CreateCommand extends Command<int> {
   String get name => 'create';
 
   @override
-  String get description => 'Create a new Sarus project (dummy).';
+  String get description => 'Create a new Sarus project.';
 
   @override
   String get invocation => '${runner?.executableName ?? 'sarus'} create <name>';
@@ -30,10 +34,35 @@ class CreateCommand extends Command<int> {
     }
 
     final projectName = rest.first;
+    if (!isValidPackageName(projectName)) {
+      usageException(
+        'Invalid project name "$projectName". '
+        'Use lowercase letters, digits, and underscores (e.g. my_app).',
+      );
+    }
+
     final output = argResults?.option('output') ?? projectName;
-    _stdout.writeln(
-      '[dummy] Would create Sarus project "$projectName" at "$output".',
-    );
+    final targetDir = Directory(output);
+    if (targetDir.existsSync() && targetDir.listSync().isNotEmpty) {
+      usageException('Target directory "$output" already exists.');
+    }
+
+    final files = buildProjectTemplate(projectName);
+    for (final entry in files.entries) {
+      final file = File('${targetDir.path}/${entry.key}');
+      await file.parent.create(recursive: true);
+      await file.writeAsString(entry.value);
+    }
+
+    await EnvGenerator.generateIfConfigured(targetDir.path);
+
+    _stdout
+      ..writeln('Created Sarus project "$projectName" at "$output".')
+      ..writeln()
+      ..writeln('Next steps:')
+      ..writeln('  cd $output')
+      ..writeln('  dart pub get')
+      ..writeln('  dart run bin/server.dart');
     return 0;
   }
 }
