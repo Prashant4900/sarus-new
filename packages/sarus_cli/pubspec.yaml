@@ -1,5 +1,5 @@
 name: sarus_cli
-description: A sample command-line application with basic argument parsing.
+description: Command-line tooling for the Sarus backend framework.
 version: 0.0.1
 # repository: https://github.com/my_org/my_repo
 

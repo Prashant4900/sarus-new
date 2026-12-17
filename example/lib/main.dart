@@ -1,10 +1,11 @@
 import 'package:sarus/sarus.dart';
 
+import 'auth/router.dart';
 import 'config/app_config.dart';
 
 /// Example Sarus application.
 class App extends SarusApplication {
-  App({AppConfig? config}) : config = config ?? AppConfig();
+  new({AppConfig? config}) : config = config ?? AppConfig();
 
   final AppConfig config;
 
@@ -18,13 +19,11 @@ class App extends SarusApplication {
   CorsConfig? get cors => config.cors;
 
   @override
-  Future<void> setup() async {
-    // Initialize dependencies, database connections, or custom configs here.
-  }
+  List<SarusRouter> get routers => [AuthRouter()];
 
   @override
   void routes(SarusRouter router) {
-    router.get('/', (request) {
+    router.get('/', (_) {
       return Response.json({
         'message': 'Hello from Sarus!',
         'env': config.env.appEnv,

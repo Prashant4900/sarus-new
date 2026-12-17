@@ -4,7 +4,7 @@ import '../gen/env.g.dart';
 
 /// Centralized configuration for the example application.
 class AppConfig extends SarusConfig {
-  AppConfig({AppEnv? env}) : env = env ?? AppEnv.load();
+  new({AppEnv? env}) : env = env ?? AppEnv.load();
 
   /// Allowlisted environment variables loaded from `.env` and OS env.
   final AppEnv env;

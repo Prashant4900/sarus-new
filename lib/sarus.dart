@@ -1,23 +1,17 @@
 /// A minimal raw HTTP backend built directly on `dart:io`.
 ///
 /// Build applications by extending [SarusApplication] and starting them with
-/// [Sarus.start], register routes on [SarusRouter] returning [Response], group
-/// configuration by extending [SarusConfig], load allowlisted env variables
-/// with [SarusEnv], or use [SarusServer] directly.
+/// [Sarus.start], compose features with [SarusRouter], [SarusController],
+/// [SarusEndpoint], and [SarusMiddleware], manage config with [SarusConfig] and
+/// [SarusEnv], or use [SarusServer] directly.
 ///
-/// @docImport 'src/config/cors_config.dart';
-/// @docImport 'src/config/sarus_config.dart';
-/// @docImport 'src/config/sarus_env.dart';
-/// @docImport 'src/core/application.dart';
-/// @docImport 'src/core/server.dart';
-/// @docImport 'src/http/response.dart';
-/// @docImport 'src/http/router.dart';
+/// @docImport 'src/config/config.dart';
+/// @docImport 'src/core/core.dart';
+/// @docImport 'src/http/http.dart';
+/// @docImport 'src/routing/routing.dart';
 library;
 
-export 'src/config/cors_config.dart';
-export 'src/config/sarus_config.dart';
-export 'src/config/sarus_env.dart';
-export 'src/core/application.dart';
-export 'src/core/server.dart';
-export 'src/http/response.dart';
-export 'src/http/router.dart';
+export 'src/config/config.dart';
+export 'src/core/core.dart';
+export 'src/http/http.dart';
+export 'src/routing/routing.dart';

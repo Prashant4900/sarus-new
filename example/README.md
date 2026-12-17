@@ -10,6 +10,11 @@ example/
 │   └── server.dart           # Framework bootstrap (`Sarus.start(App())`)
 ├── lib/
 │   ├── main.dart             # Application class (`App extends SarusApplication`)
+│   ├── auth/
+│   │   ├── router.dart           # AuthRouter extends SarusRouter (/auth)
+│   │   ├── controller.dart       # AuthController extends SarusController
+│   │   ├── middleware.dart       # AuthMiddleware extends SarusMiddleware
+│   │   └── endpoint.dart         # MeEndpoint extends SarusEndpoint (/auth/me)
 │   ├── config/
 │   │   └── app_config.dart   # Centralized config using generated AppEnv
 │   └── gen/
@@ -32,7 +37,9 @@ Allowed variables and flavor mappings are declared in `pubspec.yaml` under `saru
 - `production`: `.env.prod`
 
 ```sh
-dart run sarus_cli:sarus gen env -d .
+# With sarus globally activated (`make activate-cli`), or from repo root:
+# dart run sarus_cli:sarus gen env -d example
+sarus gen env
 cp .env.example .env
 APP_ENV=staging PORT=3000 dart run bin/server.dart
 ```
@@ -48,6 +55,8 @@ Built-in and example endpoints:
 
 - `GET /` — `200 OK`: `{"message":"Hello from Sarus!","env":"development"}`
 - `GET /health` — `200 OK`: `{"status":"ok"}`
+- `POST /auth/login` — `200 OK`: `{"token":"dev-token","email":"..."}`
+- `GET /auth/me` (Bearer `dev-token`) — `200 OK`: `{"user":"demo-user"}`
 - Any other route — `404 Not Found`: `{"error":"Not Found"}`
 
 ## Test & Analyze

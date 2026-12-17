@@ -1,4 +1,4 @@
-.PHONY: help bootstrap format format-check analyze test check serve cli activate-cli clean
+.PHONY: help bootstrap format format-check analyze test check serve cli activate-cli clean agy
 
 .DEFAULT_GOAL := help
 
@@ -33,3 +33,6 @@ activate-cli: ## Globally activate sarus_cli so `sarus` is available on PATH
 
 clean: ## Clean workspace build and tooling artifacts
 	dart run melos clean
+
+agy:
+	agy --conversation=1e398bc5-eb28-419f-8807-3e401a19933e

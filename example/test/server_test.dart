@@ -10,14 +10,20 @@ import 'package:test/test.dart';
 Future<(int, String, HttpHeaders)> _request(
   String method,
   int port,
-  String path,
-) async {
+  String path, {
+  Map<String, String>? headers,
+  String? body,
+}) async {
   final client = HttpClient()..findProxy = (_) => 'DIRECT';
   try {
     final request = await client.open(method, '127.0.0.1', port, path);
+    headers?.forEach(request.headers.set);
+    if (body != null) {
+      request.write(body);
+    }
     final response = await request.close();
-    final body = await utf8.decodeStream(response);
-    return (response.statusCode, body, response.headers);
+    final responseBody = await utf8.decodeStream(response);
+    return (response.statusCode, responseBody, response.headers);
   } finally {
     client.close(force: true);
   }
@@ -59,48 +65,92 @@ void main() {
   });
 
   group('example App', () {
-    test('serves routes, CORS headers, preflight, and 404 fallback', () async {
-      final app = App(
-        config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})),
-      );
-      await app.start(host: InternetAddress.loopbackIPv4, port: 0);
-      addTearDown(app.stop);
+    test(
+      'serves root, auth router/controller/endpoint, CORS, and errors',
+      () async {
+        final app = App(
+          config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})),
+        );
+        await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+        addTearDown(app.stop);
 
-      final (rootStatus, rootBody, rootHeaders) = await _request(
-        'GET',
-        app.boundPort,
-        '/',
-      );
-      expect(rootStatus, HttpStatus.ok);
-      expect(rootHeaders.value('Access-Control-Allow-Origin'), '*');
-      expect(jsonDecode(rootBody), {
-        'message': 'Hello from Sarus!',
-        'env': 'test',
-      });
+        final (rootStatus, rootBody, rootHeaders) = await _request(
+          'GET',
+          app.boundPort,
+          '/',
+        );
+        expect(rootStatus, HttpStatus.ok);
+        expect(rootHeaders.value('Access-Control-Allow-Origin'), '*');
+        expect(jsonDecode(rootBody), {
+          'message': 'Hello from Sarus!',
+          'env': 'test',
+        });
 
-      final (healthStatus, healthBody, _) = await _request(
-        'GET',
-        app.boundPort,
-        '/health',
-      );
-      expect(healthStatus, HttpStatus.ok);
-      expect(jsonDecode(healthBody), {'status': 'ok'});
+        final (healthStatus, healthBody, _) = await _request(
+          'GET',
+          app.boundPort,
+          '/health',
+        );
+        expect(healthStatus, HttpStatus.ok);
+        expect(jsonDecode(healthBody), {'status': 'ok'});
 
-      final (optionsStatus, _, optionsHeaders) = await _request(
-        'OPTIONS',
-        app.boundPort,
-        '/',
-      );
-      expect(optionsStatus, HttpStatus.noContent);
-      expect(optionsHeaders.value('Access-Control-Allow-Origin'), '*');
+        // AuthController POST /auth/login
+        final (loginStatus, loginBody, _) = await _request(
+          'POST',
+          app.boundPort,
+          '/auth/login',
+          body: '{"email":"dev@sarus.dev"}',
+        );
+        expect(loginStatus, HttpStatus.ok);
+        expect(jsonDecode(loginBody), {
+          'token': 'dev-token',
+          'email': 'dev@sarus.dev',
+        });
 
-      final (missingStatus, missingBody, _) = await _request(
-        'GET',
-        app.boundPort,
-        '/missing',
-      );
-      expect(missingStatus, HttpStatus.notFound);
-      expect(jsonDecode(missingBody), {'error': 'Not Found'});
-    });
+        // MeEndpoint protected by AuthMiddleware
+        final (unauthStatus, unauthBody, _) = await _request(
+          'GET',
+          app.boundPort,
+          '/auth/me',
+        );
+        expect(unauthStatus, HttpStatus.unauthorized);
+        expect(jsonDecode(unauthBody), {
+          'error': 'Missing or invalid bearer token.',
+        });
+
+        final (meStatus, meBody, _) = await _request(
+          'GET',
+          app.boundPort,
+          '/auth/me',
+          headers: {HttpHeaders.authorizationHeader: 'Bearer dev-token'},
+        );
+        expect(meStatus, HttpStatus.ok);
+        expect(jsonDecode(meBody), {'user': 'demo-user'});
+
+        final (meDeleteStatus, _, _) = await _request(
+          'DELETE',
+          app.boundPort,
+          '/auth/me',
+          headers: {HttpHeaders.authorizationHeader: 'Bearer dev-token'},
+        );
+        expect(meDeleteStatus, HttpStatus.methodNotAllowed);
+
+        final (optionsStatus, _, optionsHeaders) = await _request(
+          'OPTIONS',
+          app.boundPort,
+          '/',
+        );
+        expect(optionsStatus, HttpStatus.noContent);
+        expect(optionsHeaders.value('Access-Control-Allow-Origin'), '*');
+
+        final (missingStatus, missingBody, _) = await _request(
+          'GET',
+          app.boundPort,
+          '/missing',
+        );
+        expect(missingStatus, HttpStatus.notFound);
+        expect(jsonDecode(missingBody), {'error': 'Not Found'});
+      },
+    );
   });
 }

@@ -13,13 +13,13 @@ Guidance for AI coding assistants working in the `sarus` repository.
 ## Key Files
 
 - `pubspec.yaml` — Workspace root (`workspace: [packages/sarus_cli, packages/sarus_lint]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
-- `lib/sarus.dart` — Public library entrypoint exporting `src/config/*`, `src/core/*`, and `src/http/*`.
-- `lib/src/core/application.dart` — `SarusApplication` base class and `Sarus.start` runner.
-- `lib/src/core/server.dart` — `SarusServer` and `RequestHandler` (`GET /`, `GET /health`, `404` fallback, `500` error isolation).
-- `lib/src/config/` — `SarusConfig` base class and `CorsConfig`.
-- `lib/src/http/` — `Response` and `SarusRouter`.
-- `example/` — Standalone starter app (`example/bin/server.dart` + `example/lib/main.dart` + `example/lib/config/`).
-- `test/server_test.dart`, `test/application_test.dart`, `test/config_test.dart` — Tests for `SarusServer`, `SarusApplication`, and `SarusConfig`.
+- `lib/sarus.dart` — Public library entrypoint exporting `src/config/`, `src/core/`, `src/http/`, and `src/routing/` subsystem barrels.
+- `lib/src/core/` — `SarusApplication`, `Sarus.start`, and `SarusServer` (`GET /`, `GET /health`, `404` fallback, `500` error isolation).
+- `lib/src/config/` — `SarusConfig`, `CorsConfig`, and `SarusEnv`.
+- `lib/src/http/` — `Request`, `Response`, `SarusMiddleware`, and `HttpException`.
+- `lib/src/routing/` — `SarusRouter`, `SarusController`, and `SarusEndpoint`.
+- `example/` — Standalone starter app (`example/bin/server.dart` + `example/lib/main.dart` + `example/lib/config/` + `example/lib/auth/`).
+- `test/` — Tests (`server_test.dart`, `application_test.dart`, `config_test.dart`, `env_test.dart`, `router_test.dart`).
 - `packages/sarus_cli/pubspec.yaml` — CLI package manifest (`resolution: workspace`, `executables: sarus: sarus`).
 - `packages/sarus_cli/bin/sarus.dart` — `sarus` CLI entrypoint.
 - `packages/sarus_lint/` — Lint package exposing `package:sarus_lint/analysis_options.yaml`.
@@ -52,3 +52,5 @@ Prefer the `Makefile` shortcuts or Melos directly:
 ## References
 
 - [dart-lang/shelf](https://github.com/dart-lang/shelf) — Official Dart HTTP middleware/server reference for low-level `dart:io` patterns and design inspiration (keep `sarus` independent unless explicitly decided otherwise).
+- [dart-frog-dev/dart_frog](https://github.com/dart-frog-dev/dart_frog) — Minimalistic Dart backend framework reference for `Request`/`Response`/middleware ergonomics.
+- [serverpod/serverpod](https://github.com/serverpod/serverpod) — Dart backend architecture reference for subsystem packaging (`config/`, `core/`, `http/`, `routing/`).
