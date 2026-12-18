@@ -2,8 +2,15 @@
 
 ## Phase 2 — CLI & Developer Tooling
 
-- [x] **Project scaffolding (`sarus create <name>`)**: Generate a simple starter Sarus project (`bin/server.dart`, `lib/main.dart`, `lib/config/app_config.dart`, `lib/gen/env.g.dart`).
+- [x] **Project scaffolding (`sarus create <name>`)**: Generate a simple starter Sarus project (`pubspec.yaml`, `sarus.yaml`, `bin/server.dart`, `lib/main.dart`, `lib/config/app_config.dart`, `lib/gen/env.g.dart`).
 - [x] **Module scaffolding (`sarus module <name>`)**: Generate a self-contained feature module (`router.dart`, `controller.dart`, optional `endpoint.dart` & `middleware.dart`).
-- [x] **Dev-only hot restart (`sarus dev`)**: Add a `dev` command to `sarus_cli` (invoked via `sarus dev`) that watches `.dart` files and `pubspec.yaml`, debounces saves, gracefully stops the running server process, and restarts it with clean state (excluded from production builds/runtime).
-- [x] **Build command (`sarus build`)**: Compile production binaries (`dart compile exe bin/server.dart`) and generate Docker deployment artifacts.
-- [ ] **Path dependencies in Docker builds (`--no-precompiled`)**: Vendor or rewrite local `path:` dependencies cleanly inside `build/` when building source Docker bundles without precompiling.
+- [x] **Dev-only hot restart (`sarus dev`)**: Watch `.dart` files, `sarus.yaml`, `pubspec.yaml`, and `.env*` files, debounce saves, gracefully stop the running server process, and restart with clean state (excluded from production builds/runtime).
+- [x] **Build command (`sarus build`)**: Prepare a self-contained Docker bundle inside `build/` (`--precompiled` Linux binary by default or `--no-precompiled` staged sources, production `sarus.yaml`/`env.g.dart`, `Dockerfile` with `sarus.yaml` `ENV` entries, and `.dockerignore`).
+
+## Pending Before Release
+
+- [ ] **Template hosted dependencies (`sarus create`)**: Switch `packages/sarus_cli/lib/src/templates/project_template.dart` from development `path: ..` / `path: ../packages/sarus_lint` dependencies back to hosted `pub.dev` versions (or add an opt-in `--local` flag for workspace dev).
+- [ ] **Path dependencies in `--no-precompiled` builds (`sarus build`)**: Vendor or rewrite local `path:` dependencies inside `build/` so `--no-precompiled` Docker builds also work when a project uses local `path:` dependencies.
+- [ ] **Auto `dart pub get` in `sarus create`**: Optionally run `dart pub get` (via `--[no-]pub`) right after scaffolding a new project.
+- [ ] **Global `--verbose` (`-v`) logging in `sarus_cli`**: Wire `-v`/`--verbose` across `create`, `module`, `gen-env`, `dev`, and `build` (currently only used by `--version --verbose`).
+- [ ] **Root workspace hygiene (`make check`)**: Keep untracked/scratch apps (like `backend/` without `.dart_tool/package_config.json`) out of the repo root or excluded before running root `make check` / release checks.
