@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
@@ -63,18 +64,13 @@ void main() {
       );
     });
 
-    test('includes formatted timestamp when enabled', () {
+    test('uses injected clock for deterministic timestamps', () {
       final out = StringBuffer();
-      SarusLogger(stdoutSink: out).info('started');
+      withClock(Clock.fixed(DateTime(2026, 3, 4, 5, 6, 7)), () {
+        SarusLogger(stdoutSink: out).info('tick');
+      });
 
-      expect(
-        out.toString(),
-        matches(
-          RegExp(
-            r'^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[INFO\] started\n$',
-          ),
-        ),
-      );
+      expect(out.toString(), '[2026-03-04 05:06:07] [INFO] tick\n');
     });
   });
 

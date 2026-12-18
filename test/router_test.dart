@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, String)> _send(
+Future<(int, String, HttpHeaders)> _send(
   String method,
   int port,
   String path, {
@@ -21,7 +21,7 @@ Future<(int, String)> _send(
     }
     final response = await request.close();
     final responseBody = await utf8.decodeStream(response);
-    return (response.statusCode, responseBody);
+    return (response.statusCode, responseBody, response.headers);
   } finally {
     client.close(force: true);
   }
@@ -198,16 +198,65 @@ class _DuplicateApp extends SarusApplication {
   }
 }
 
+class _HeadTestEndpoint extends SarusEndpoint {
+  const new();
+
+  @override
+  String get path => '/ep';
+
+  @override
+  Response get(Request request) => Response.text('endpoint-body');
+
+  @override
+  Response options(Request request) => Response.text('endpoint-opt');
+}
+
+class _RfcRoutingApp extends SarusApplication {
+  new({this.corsConfig});
+
+  final CorsConfig? corsConfig;
+
+  @override
+  CorsConfig? get cors => corsConfig;
+
+  @override
+  bool get logRequests => false;
+
+  @override
+  void routes(SarusRouter router) {
+    router
+      ..get('/items/special', (_) => Response.text('literal'))
+      ..get(
+        '/items/:id/details',
+        (req) => Response.text('param:${req.param('id')}'),
+      )
+      ..get('/items/:id', (req) => Response.text('id:${req.param('id')}'))
+      ..post('/items/:id', (req) => Response.text('post:${req.param('id')}'))
+      ..get('/wild/*', (_) => Response.text('wildcard'))
+      ..get(
+        '/files/*filepath',
+        (req) => Response.text('file:${req.param('filepath')}'),
+      )
+      ..get('/explicit-head', (_) => Response.text('from-get'))
+      ..head(
+        '/explicit-head',
+        (_) => const Response.empty(headers: {'X-Head': 'explicit'}),
+      )
+      ..all('/any', (req) => Response.text('any:${req.method}'))
+      ..post('/health', (_) => Response.text('custom-health-post'))
+      ..endpoint(const _HeadTestEndpoint());
+  }
+}
+
 void main() {
-  group('Router, Controller, Endpoint, Middleware, Request', () {
-    test('resolves nested routers, middleware, params, and body', () async {
+  group('SarusRouter, Controller, Endpoint, and Middleware graph', () {
+    test('resolves nested routers, middleware order, params, and body', () async {
       final log = <String>[];
       final app = _TestApp(log);
       await app.start(host: InternetAddress.loopbackIPv4, port: 0);
       addTearDown(app.stop);
 
-      // Endpoint GET + full middleware pipeline order.
-      final (pingStatus, pingBody) = await _send(
+      final (pingStatus, pingBody, _) = await _send(
         'GET',
         app.boundPort,
         '/api/v1/users/ping',
@@ -228,8 +277,7 @@ void main() {
         'after:app',
       ]);
 
-      // Endpoint POST & unimplemented DELETE -> 405.
-      final (postPingStatus, postPingBody) = await _send(
+      final (postPingStatus, postPingBody, _) = await _send(
         'POST',
         app.boundPort,
         '/api/v1/users/ping',
@@ -237,7 +285,7 @@ void main() {
       expect(postPingStatus, HttpStatus.created);
       expect(jsonDecode(postPingBody), {'posted': true});
 
-      final (deletePingStatus, deletePingBody) = await _send(
+      final (deletePingStatus, deletePingBody, _) = await _send(
         'DELETE',
         app.boundPort,
         '/api/v1/users/ping',
@@ -245,8 +293,7 @@ void main() {
       expect(deletePingStatus, HttpStatus.methodNotAllowed);
       expect(jsonDecode(deletePingBody), {'error': 'Method Not Allowed'});
 
-      // Static route /me beats /:id and enforces AuthMiddleware HttpException.
-      final (unauthStatus, unauthBody) = await _send(
+      final (unauthStatus, unauthBody, _) = await _send(
         'GET',
         app.boundPort,
         '/api/v1/users/me',
@@ -254,7 +301,7 @@ void main() {
       expect(unauthStatus, HttpStatus.unauthorized);
       expect(jsonDecode(unauthBody), {'error': 'Invalid token'});
 
-      final (meStatus, meBody) = await _send(
+      final (meStatus, meBody, _) = await _send(
         'GET',
         app.boundPort,
         '/api/v1/users/me',
@@ -263,8 +310,7 @@ void main() {
       expect(meStatus, HttpStatus.ok);
       expect(jsonDecode(meBody), {'user': 'alice'});
 
-      // Path param + query param.
-      final (userStatus, userBody) = await _send(
+      final (userStatus, userBody, _) = await _send(
         'GET',
         app.boundPort,
         '/api/v1/users/42?tab=profile',
@@ -272,8 +318,7 @@ void main() {
       expect(userStatus, HttpStatus.ok);
       expect(jsonDecode(userBody), {'id': '42', 'tab': 'profile'});
 
-      // JSON body caching + malformed JSON -> 400 Bad Request.
-      final (createStatus, createBody) = await _send(
+      final (createStatus, createBody, _) = await _send(
         'POST',
         app.boundPort,
         '/api/v1/users',
@@ -282,7 +327,7 @@ void main() {
       expect(createStatus, HttpStatus.created);
       expect(jsonDecode(createBody), {'created': 'sarus'});
 
-      final (badJsonStatus, badJsonBody) = await _send(
+      final (badJsonStatus, badJsonBody, _) = await _send(
         'POST',
         app.boundPort,
         '/api/v1/users',
@@ -292,25 +337,213 @@ void main() {
       expect(jsonDecode(badJsonBody), {'error': 'Invalid JSON request body.'});
     });
 
-    test('detects circular sub-router dependencies on startup', () async {
+    test('validates method names, cycles, duplicates, and collisions', () async {
+      expect(
+        () => SarusRouter()..add(' ', '/x', (_) => Response.text('x')),
+        throwsArgumentError,
+      );
+      expect(
+        () => SarusRouter()..add('FOOBAR', '/x', (_) => Response.text('x')),
+        throwsArgumentError,
+      );
+
       final a = _CyclicRouter();
       final b = _CyclicRouter();
       a.peer = b;
       b.peer = a;
-
-      final app = _CyclicApp(a);
       await expectLater(
-        () => app.start(host: InternetAddress.loopbackIPv4, port: 0),
+        () => _CyclicApp(a).start(host: InternetAddress.loopbackIPv4, port: 0),
         throwsStateError,
       );
-    });
 
-    test('detects duplicate routes on startup', () async {
-      final app = _DuplicateApp();
       await expectLater(
-        () => app.start(host: InternetAddress.loopbackIPv4, port: 0),
+        () => _DuplicateApp().start(
+          host: InternetAddress.loopbackIPv4,
+          port: 0,
+        ),
         throwsStateError,
       );
+
+      final routeFirst = SarusRouter()
+        ..get('/collide', (_) => Response.text('route'))
+        ..endpoint(const _HeadTestEndpoint())
+        ..get('/ep', (_) => Response.text('boom'));
+      expect(routeFirst.compile, throwsStateError);
+
+      final endpointFirst = SarusRouter()
+        ..endpoint(const _HeadTestEndpoint())
+        ..post('/ep', (_) => Response.text('boom'));
+      expect(endpointFirst.compile, throwsStateError);
     });
+  });
+
+  group('RFC 9110 route matching & method dispatch', () {
+    test(
+      'handles precedence, wildcards, HEAD, 405 Allow, trailing slash, and %ZZ',
+      () async {
+        final app = _RfcRoutingApp();
+        await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+        addTearDown(app.stop);
+
+        final (litStatus, litBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/items/special/',
+        );
+        expect(litStatus, HttpStatus.ok);
+        expect(litBody, 'literal');
+
+        final (btStatus, btBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/items/special/details',
+        );
+        expect(btStatus, HttpStatus.ok);
+        expect(btBody, 'param:special');
+
+        final (postSpecialStatus, postSpecialBody, _) = await _send(
+          'POST',
+          app.boundPort,
+          '/items/special',
+        );
+        expect(postSpecialStatus, HttpStatus.ok);
+        expect(postSpecialBody, 'post:special');
+
+        final (decStatus, decBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/items/hello%20world',
+        );
+        expect(decStatus, HttpStatus.ok);
+        expect(decBody, 'id:hello world');
+
+        final compiled =
+            (SarusRouter()..get('/items/:id', (_) => Response.text('ok')))
+                .compile();
+        expect(
+          () => compiled.match('GET', '/items/%ZZ'),
+          throwsA(isA<BadRequestException>()),
+        );
+
+        final socket = await Socket.connect('127.0.0.1', app.boundPort);
+        socket.write(
+          'GET /items/%ZZ HTTP/1.1\r\n'
+          'Host: 127.0.0.1\r\n'
+          'Connection: close\r\n\r\n',
+        );
+        await socket.flush();
+        final rawHttp = await utf8.decodeStream(socket);
+        await socket.close();
+        expect(rawHttp, startsWith('HTTP/1.1 200'));
+        expect(rawHttp, endsWith('id:%ZZ'));
+
+        final (wildStatus, wildBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/wild/one',
+        );
+        expect(wildStatus, HttpStatus.ok);
+        expect(wildBody, 'wildcard');
+
+        final (fileStatus, fileBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/files/docs/2026/report.pdf',
+        );
+        expect(fileStatus, HttpStatus.ok);
+        expect(fileBody, 'file:docs/2026/report.pdf');
+
+        final (emptyFileStatus, emptyFileBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/files',
+        );
+        expect(emptyFileStatus, HttpStatus.ok);
+        expect(emptyFileBody, 'file:');
+
+        final (headStatus, headBody, headHeaders) = await _send(
+          'HEAD',
+          app.boundPort,
+          '/items/42',
+        );
+        expect(headStatus, HttpStatus.ok);
+        expect(headBody, isEmpty);
+        expect(headHeaders.contentLength, 5);
+
+        final (expHeadStatus, _, expHeadHeaders) = await _send(
+          'HEAD',
+          app.boundPort,
+          '/explicit-head',
+        );
+        expect(expHeadStatus, HttpStatus.noContent);
+        expect(expHeadHeaders.value('x-head'), 'explicit');
+
+        final (mnaStatus, mnaBody, mnaHeaders) = await _send(
+          'DELETE',
+          app.boundPort,
+          '/items/42',
+        );
+        expect(mnaStatus, HttpStatus.methodNotAllowed);
+        expect(jsonDecode(mnaBody), {'error': 'Method Not Allowed'});
+        expect(mnaHeaders.value('allow'), 'GET, HEAD, POST');
+
+        final (anyStatus, anyBody, _) = await _send(
+          'PATCH',
+          app.boundPort,
+          '/any',
+        );
+        expect(anyStatus, HttpStatus.ok);
+        expect(anyBody, 'any:PATCH');
+
+        final (epHeadStatus, epHeadBody, epHeadHeaders) = await _send(
+          'HEAD',
+          app.boundPort,
+          '/ep',
+        );
+        expect(epHeadStatus, HttpStatus.ok);
+        expect(epHeadBody, isEmpty);
+        expect(epHeadHeaders.contentLength, 13);
+
+        final (epOptStatus, epOptBody, _) = await _send(
+          'OPTIONS',
+          app.boundPort,
+          '/ep',
+        );
+        expect(epOptStatus, HttpStatus.ok);
+        expect(epOptBody, 'endpoint-opt');
+
+        final (healthGetStatus, _, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/health',
+        );
+        final (healthPostStatus, healthPostBody, _) = await _send(
+          'POST',
+          app.boundPort,
+          '/health',
+        );
+        expect(healthGetStatus, HttpStatus.ok);
+        expect(healthPostStatus, HttpStatus.ok);
+        expect(healthPostBody, 'custom-health-post');
+      },
+    );
+
+    test(
+      'CORS preflight OPTIONS returns 204 instead of 405 on GET-only routes',
+      () async {
+        final app = _RfcRoutingApp(corsConfig: const CorsConfig());
+        await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+        addTearDown(app.stop);
+
+        final (optStatus, _, optHeaders) = await _send(
+          'OPTIONS',
+          app.boundPort,
+          '/items/42',
+          headers: {'Origin': 'https://app.example.com'},
+        );
+        expect(optStatus, HttpStatus.noContent);
+        expect(optHeaders.value('access-control-allow-origin'), '*');
+      },
+    );
   });
 }
