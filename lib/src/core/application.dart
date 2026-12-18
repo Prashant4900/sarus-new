@@ -41,6 +41,28 @@ abstract class SarusApplication {
   /// unlimited). Defaults to [Request.defaultMaxBodyBytes] (`10 MB`).
   int? get maxBodyBytes => Request.defaultMaxBodyBytes;
 
+  /// Optional TLS context enabling HTTPS on the underlying [SarusServer].
+  SecurityContext? get securityContext => null;
+
+  /// Whether multiple isolates may bind to the same address and port.
+  bool get shared => false;
+
+  /// OS socket accept queue backlog (`0` uses the platform default).
+  int get backlog => 0;
+
+  /// Optional HTTP connection idle timeout.
+  Duration? get idleTimeout => null;
+
+  /// Whether automatic gzip response compression is enabled.
+  bool get autoCompress => false;
+
+  /// Optional `X-Powered-By` response header (`null` omits it).
+  String? get poweredByHeader => null;
+
+  /// Optional timeout for graceful shutdown before forcing active sockets
+  /// closed.
+  Duration? get shutdownGracePeriod => null;
+
   /// Global middlewares applied to every incoming request.
   List<SarusMiddleware> get middlewares => const [];
 
@@ -171,6 +193,12 @@ abstract class SarusApplication {
       port: port ?? this.port,
       handler: handleRequest,
       logger: logger,
+      securityContext: securityContext,
+      shared: shared,
+      backlog: backlog,
+      idleTimeout: idleTimeout,
+      autoCompress: autoCompress,
+      poweredByHeader: poweredByHeader,
     );
     await server.start();
     _server = server;
@@ -178,7 +206,7 @@ abstract class SarusApplication {
   }
 
   /// Stops the underlying [SarusServer].
-  Future<void> stop({bool force = false}) async {
+  Future<void> stop({bool force = false, Duration? grace}) async {
     final server = _server;
     if (server == null) {
       return;
@@ -186,26 +214,40 @@ abstract class SarusApplication {
 
     _server = null;
     _compiledRouter = null;
-    await server.stop(force: force);
+    await server.stop(force: force, grace: grace ?? shutdownGracePeriod);
   }
 }
 
 /// Entrypoint runner for starting a [SarusApplication].
 abstract final class Sarus {
+  /// Parses a `PORT` environment value (`0..65535`), returning `null` when
+  /// [rawPort] is absent or blank.
+  ///
+  /// Throws a [FormatException] with an actionable message for invalid values.
+  static int? parsePort(String? rawPort) {
+    final trimmed = rawPort?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      return null;
+    }
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null || parsed < 0 || parsed > 65535) {
+      throw FormatException(
+        'Invalid PORT environment variable "$rawPort". '
+        'Expected an integer between 0 and 65535.',
+      );
+    }
+    return parsed;
+  }
+
   /// Starts [application] using `HOST` and `PORT` environment overrides when
   /// present, and shuts down gracefully on `SIGINT` or `SIGTERM`.
   static Future<void> start(SarusApplication application) async {
-    final rawPort = Platform.environment['PORT']?.trim();
-    final envPort = (rawPort == null || rawPort.isEmpty)
-        ? null
-        : int.parse(rawPort);
+    final envPort = parsePort(Platform.environment['PORT']);
     final rawHost = Platform.environment['HOST']?.trim();
     final envHost = (rawHost == null || rawHost.isEmpty) ? null : rawHost;
 
     final server = await application.start(host: envHost, port: envPort);
-    application.logger.info(
-      'Sarus server listening on http://localhost:${server.port}',
-    );
+    application.logger.info('Sarus server listening on ${server.url}');
 
     final shutdownCompleter = Completer<void>();
 
@@ -225,7 +267,7 @@ abstract final class Sarus {
 
     await sigintSub.cancel();
     await sigtermSub?.cancel();
-    await application.stop();
+    await application.stop(grace: application.shutdownGracePeriod);
     application.logger.info('Sarus server stopped.');
   }
 }

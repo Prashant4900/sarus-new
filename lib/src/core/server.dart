@@ -11,7 +11,7 @@ import 'package:sarus/src/logging/sarus_logger.dart';
 /// and answered with `500 Internal Server Error` when possible.
 typedef RequestHandler = FutureOr<void> Function(HttpRequest request);
 
-/// A minimal raw HTTP server built directly on `dart:io`'s [HttpServer].
+/// A minimal raw HTTP/HTTPS server built directly on `dart:io`'s [HttpServer].
 ///
 /// By default, [SarusServer] binds to [InternetAddress.loopbackIPv4] on port
 /// `8080` and responds to `GET /` and `GET /health`. Supply a custom `handler`
@@ -22,17 +22,43 @@ class SarusServer {
   ///
   /// Defaults [host] to [InternetAddress.loopbackIPv4] and [port] to `8080`.
   /// Pass `port: 0` to let the operating system assign an ephemeral port.
+  /// Provide [securityContext] to serve HTTPS via [HttpServer.bindSecure], and
+  /// set [shared] to `true` for multi-isolate binding.
   new({
     Object? host,
     this._port = 8080,
     RequestHandler? handler,
     SarusLogger? logger,
+    this.securityContext,
+    this.shared = false,
+    this.backlog = 0,
+    this.idleTimeout,
+    this.autoCompress = false,
+    this.poweredByHeader,
   }) : host = host ?? InternetAddress.loopbackIPv4,
        _handler = handler ?? defaultHandler,
        _logger = logger ?? const SarusLogger();
 
   /// The address or hostname the server binds to when [start] is called.
   final Object host;
+
+  /// Optional TLS context enabling HTTPS via [HttpServer.bindSecure].
+  final SecurityContext? securityContext;
+
+  /// Whether multiple isolates/servers may bind to the same address and port.
+  final bool shared;
+
+  /// OS socket accept queue backlog (`0` uses the platform default).
+  final int backlog;
+
+  /// Optional connection idle timeout applied to the underlying [HttpServer].
+  final Duration? idleTimeout;
+
+  /// Whether automatic gzip response compression is enabled.
+  final bool autoCompress;
+
+  /// Optional `X-Powered-By` default response header (`null` omits it).
+  final String? poweredByHeader;
 
   final int _port;
   final RequestHandler _handler;
@@ -46,7 +72,36 @@ class SarusServer {
   /// Whether the server is currently bound and listening for requests.
   bool get isRunning => _server != null;
 
-  /// Binds the underlying [HttpServer] and begins handling incoming requests.
+  /// Whether this server is configured to serve HTTPS.
+  bool get isSecure => securityContext != null;
+
+  /// Canonical URL for this server (uses `localhost` for loopback bindings
+  /// and brackets IPv6 addresses).
+  Uri get url {
+    final scheme = isSecure ? 'https' : 'http';
+    final server = _server;
+    if (server != null) {
+      final address = server.address;
+      if (address.isLoopback) {
+        return Uri(scheme: scheme, host: 'localhost', port: server.port);
+      }
+      if (address.type == InternetAddressType.IPv6) {
+        return Uri(
+          scheme: scheme,
+          host: '[${address.address}]',
+          port: server.port,
+        );
+      }
+      return Uri(scheme: scheme, host: address.address, port: server.port);
+    }
+    return Uri(scheme: scheme, host: '$host', port: _port);
+  }
+
+  /// Active connection counters while [isRunning] is `true`, or `null`.
+  HttpConnectionsInfo? connectionsInfo() => _server?.connectionsInfo();
+
+  /// Binds the underlying [HttpServer] and begins handling incoming requests
+  /// inside a guarded zone so stray async errors do not crash the process.
   ///
   /// Throws a [StateError] if the server is already running.
   Future<void> start() async {
@@ -54,17 +109,51 @@ class SarusServer {
       throw StateError('Server is already running on port $port.');
     }
 
-    final server = await HttpServer.bind(host, _port);
+    final tls = securityContext;
+    final server =
+        (tls == null
+              ? await HttpServer.bind(
+                  host,
+                  _port,
+                  backlog: backlog,
+                  shared: shared,
+                )
+              : await HttpServer.bindSecure(
+                  host,
+                  _port,
+                  tls,
+                  backlog: backlog,
+                  shared: shared,
+                ))
+          ..autoCompress = autoCompress
+          ..idleTimeout = idleTimeout;
+    final poweredBy = poweredByHeader;
+    if (poweredBy != null && poweredBy.isNotEmpty) {
+      server.defaultResponseHeaders.set('X-Powered-By', poweredBy);
+    }
+
     _server = server;
-    _subscription = server.listen(_handleRequest);
+    runZonedGuarded(
+      () {
+        _subscription = server.listen(
+          _handleRequest,
+          onError: (Object error, StackTrace stackTrace) {
+            _logger.error('Server stream error', error, stackTrace);
+          },
+        );
+      },
+      (error, stackTrace) {
+        _logger.error('Asynchronous server error', error, stackTrace);
+      },
+    );
   }
 
   /// Stops listening for new requests and closes the underlying [HttpServer].
   ///
-  /// When [force] is `true`, active connections are closed immediately instead
-  /// of waiting for in-flight requests to finish. Does nothing if the server is
-  /// not running.
-  Future<void> stop({bool force = false}) async {
+  /// When [force] is `true`, active connections are closed immediately. When
+  /// [grace] is provided and `force` is `false`, waits up to [grace] for
+  /// in-flight connections to finish before forcing closure.
+  Future<void> stop({bool force = false, Duration? grace}) async {
     final server = _server;
     if (server == null) {
       return;
@@ -73,7 +162,17 @@ class SarusServer {
     _server = null;
     await _subscription?.cancel();
     _subscription = null;
-    await server.close(force: force);
+
+    if (force || grace == null) {
+      await server.close(force: force);
+      return;
+    }
+
+    try {
+      await server.close().timeout(grace);
+    } on TimeoutException {
+      await server.close(force: true);
+    }
   }
 
   Future<void> _handleRequest(HttpRequest request) async {

@@ -1,5 +1,7 @@
 # TODO
 
+See [PHASES.md](PHASES.md) for the full core framework roadmap (Phases 3–7).
+
 ## Phase 2 — CLI & Developer Tooling
 
 - [x] **Project scaffolding (`sarus create <name>`)**: Generate a simple starter Sarus project (`pubspec.yaml`, `sarus.yaml`, `bin/server.dart`, `lib/main.dart`, `lib/config/app_config.dart`, `lib/gen/env.g.dart`).

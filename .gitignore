@@ -6,3 +6,5 @@
 # https://dart.dev/tools/pub/private-files#pubspec-lock.
 pubspec.lock
 backend/
+.references/
+PHASES.md
