@@ -257,7 +257,11 @@ class SarusRouter {
   /// Compiles this router and its entire sub-router graph into a [PathTrie],
   /// checking for cycles, parameter name conflicts, duplicates, and
   /// route-vs-endpoint collisions.
-  CompiledRouter compile() {
+  ///
+  /// When [defaultHealthHandler] is supplied and no active `GET /health` route
+  /// exists after compilation, registers it directly into the compiled trie
+  /// in a single pass.
+  CompiledRouter compile({RouteHandler? defaultHealthHandler}) {
     final trie = PathTrie<_RouteSlot>();
     final activeStack = Set<SarusRouter>.identity();
 
@@ -370,7 +374,15 @@ class SarusRouter {
     }
 
     visit(this, '', const []);
-    return CompiledRouter._(trie: trie);
+    final compiled = CompiledRouter._(trie: trie);
+    if (defaultHealthHandler != null && !compiled.hasRoute('GET', '/health')) {
+      final slot = trie.upsert(const ['health'], _RouteSlot.new);
+      slot.methods['GET'] = composeMiddlewares(
+        _middlewares,
+        defaultHealthHandler,
+      );
+    }
+    return compiled;
   }
 }
 

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:path/path.dart' as p;
 import 'package:sarus_cli/src/env_generator.dart';
 
 /// Generates `lib/gen/env.g.dart` and `.env.example` from `sarus.yaml`.
@@ -31,8 +32,8 @@ class GenEnvCommand extends Command<int> {
 
     if (!result.configured) {
       final configPath = directory == '.'
-          ? 'sarus.yaml'
-          : '$directory/sarus.yaml';
+          ? EnvGenerator.configFilePath
+          : p.join(directory, EnvGenerator.configFilePath);
       if (!File(configPath).existsSync()) {
         _stdout.writeln(
           'No "$configPath" found. '

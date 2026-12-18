@@ -1,21 +1,10 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, String)> _request(String method, int port, String path) async {
-  final client = HttpClient()..findProxy = (_) => 'DIRECT';
-  try {
-    final request = await client.open(method, '127.0.0.1', port, path);
-    final response = await request.close();
-    final body = await utf8.decodeStream(response);
-    return (response.statusCode, body);
-  } finally {
-    client.close(force: true);
-  }
-}
+import 'support/http_helper.dart';
 
 class _LoggedApp extends SarusApplication {
   new(this._logger, {this.enableRequestLogs = true});
@@ -88,11 +77,11 @@ void main() {
       await app.start(host: InternetAddress.loopbackIPv4, port: 0);
       addTearDown(app.stop);
 
-      await _request('GET', app.boundPort, '/?v=1');
-      await _request('OPTIONS', app.boundPort, '/');
-      await _request('GET', app.boundPort, '/unauth');
-      await _request('GET', app.boundPort, '/missing');
-      await _request('GET', app.boundPort, '/boom');
+      await sendHttp('GET', app.boundPort, '/?v=1');
+      await sendHttp('OPTIONS', app.boundPort, '/');
+      await sendHttp('GET', app.boundPort, '/unauth');
+      await sendHttp('GET', app.boundPort, '/missing');
+      await sendHttp('GET', app.boundPort, '/boom');
 
       final outText = out.toString();
       expect(outText, contains('[INFO] GET /?v=1 -> 200 ('));
@@ -118,7 +107,7 @@ void main() {
       await app.start(host: InternetAddress.loopbackIPv4, port: 0);
       addTearDown(app.stop);
 
-      await _request('GET', app.boundPort, '/');
+      await sendHttp('GET', app.boundPort, '/');
       expect(out.toString(), isEmpty);
       expect(err.toString(), isEmpty);
     });

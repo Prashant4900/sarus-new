@@ -163,7 +163,7 @@ class BuildRunner {
   /// is `true`, and emits `Dockerfile` and `.dockerignore` inside [output].
   Future<BuildResult> run() async {
     final stopwatch = Stopwatch()..start();
-    final packageName = _validateAndReadPackageName();
+    final (packageName, isWorkspace) = _validateAndReadPubspec();
 
     final envResult = await EnvGenerator.generateIfConfigured(workingDirectory);
     if (envResult.changedFiles.isNotEmpty) {
@@ -183,8 +183,14 @@ class BuildRunner {
     int? binarySizeBytes;
 
     if (precompiled) {
-      await _ensureDependencies();
-      await _writeBuildPackageConfig(packageName, outputDirPath);
+      final packageConfigFile = await _ensureDependencies(
+        isWorkspace: isWorkspace,
+      );
+      await _writeBuildPackageConfig(
+        packageName,
+        outputDirPath,
+        packageConfigFile,
+      );
 
       binaryPath = p.join(output, 'server');
       _stdout.writeln('[sarus] Compiling $target -> $binaryPath...');
@@ -245,7 +251,7 @@ class BuildRunner {
     );
   }
 
-  String _validateAndReadPackageName() {
+  (String, bool) _validateAndReadPubspec() {
     final projectDir = Directory(workingDirectory);
     if (!projectDir.existsSync()) {
       throw BuildException(
@@ -281,12 +287,14 @@ class BuildRunner {
 
     final parsed = loadYaml(pubspecFile.readAsStringSync());
     if (parsed is YamlMap) {
-      final name = parsed['name'];
-      if (name is String && name.trim().isNotEmpty) {
-        return name.trim();
-      }
+      final rawName = parsed['name'];
+      final packageName = (rawName is String && rawName.trim().isNotEmpty)
+          ? rawName.trim()
+          : 'app';
+      final isWorkspace = parsed['resolution'] == 'workspace';
+      return (packageName, isWorkspace);
     }
-    return 'app';
+    return ('app', false);
   }
 
   Future<void> _resetOutputDirectory() async {
@@ -297,9 +305,10 @@ class BuildRunner {
     await outputDir.create(recursive: true);
   }
 
-  Future<void> _ensureDependencies() async {
-    if (_findPackageConfigFile() != null) {
-      return;
+  Future<File?> _ensureDependencies({required bool isWorkspace}) async {
+    final existing = _findPackageConfigFile(isWorkspace: isWorkspace);
+    if (existing != null) {
+      return existing;
     }
 
     _stdout.writeln('[sarus] Resolving dependencies (dart pub get)...');
@@ -307,9 +316,10 @@ class BuildRunner {
       'pub',
       'get',
     ], failurePrefix: 'Failed to resolve dependencies');
+    return _findPackageConfigFile(isWorkspace: isWorkspace);
   }
 
-  File? _findPackageConfigFile() {
+  File? _findPackageConfigFile({required bool isWorkspace}) {
     final localConfig = File(
       _resolvePath(p.join('.dart_tool', 'package_config.json')),
     );
@@ -317,9 +327,7 @@ class BuildRunner {
       return localConfig;
     }
 
-    final pubspecFile = File(_resolvePath('pubspec.yaml'));
-    final parsed = loadYaml(pubspecFile.readAsStringSync());
-    if (parsed is YamlMap && parsed['resolution'] == 'workspace') {
+    if (isWorkspace) {
       var current = Directory(p.normalize(p.absolute(workingDirectory)));
       while (true) {
         final parent = current.parent;
@@ -341,8 +349,8 @@ class BuildRunner {
   Future<void> _writeBuildPackageConfig(
     String packageName,
     String outputDirPath,
+    File? sourceFile,
   ) async {
-    final sourceFile = _findPackageConfigFile();
     if (sourceFile == null) {
       return;
     }
@@ -402,13 +410,11 @@ class BuildRunner {
 
   Future<List<String>> _copyProjectSources() async {
     final projectDir = Directory(workingDirectory);
-    final rootPath = p.normalize(p.absolute(projectDir.path));
     final outputCanonical = p.normalize(p.absolute(_resolvePath(output)));
     final copied = <String>[];
 
     await _copyDirectory(
       source: projectDir,
-      rootPath: rootPath,
       outputCanonical: outputCanonical,
       relativeDir: '',
       copied: copied,
@@ -420,7 +426,6 @@ class BuildRunner {
 
   Future<void> _copyDirectory({
     required Directory source,
-    required String rootPath,
     required String outputCanonical,
     required String relativeDir,
     required List<String> copied,
@@ -445,7 +450,6 @@ class BuildRunner {
             .create(recursive: true);
         await _copyDirectory(
           source: entity,
-          rootPath: rootPath,
           outputCanonical: outputCanonical,
           relativeDir: relativePath,
           copied: copied,

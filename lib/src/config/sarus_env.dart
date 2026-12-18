@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 /// Exception thrown when [SarusEnv.load] fails validation or parsing.
 class SarusEnvException implements Exception {
   /// Creates a [SarusEnvException] with one or more validation [errors].
@@ -162,7 +164,7 @@ class SarusEnv {
     final flavorFile = effectiveFlavors[resolvedFlavor];
     if (flavorFile != null && flavorFile.isNotEmpty) {
       final root = baseDirectory ?? Directory.current.path;
-      final file = File('$root/$flavorFile');
+      final file = File(p.join(root, flavorFile));
       if (file.existsSync()) {
         dotEnvMap.addAll(parseDotEnv(file.readAsStringSync()));
       }

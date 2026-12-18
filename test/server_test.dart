@@ -5,17 +5,7 @@ import 'dart:io';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, String, HttpHeaders)> _get(int port, String path) async {
-  final client = HttpClient()..findProxy = (_) => 'DIRECT';
-  try {
-    final request = await client.get('127.0.0.1', port, path);
-    final response = await request.close();
-    final body = await utf8.decodeStream(response);
-    return (response.statusCode, body, response.headers);
-  } finally {
-    client.close(force: true);
-  }
-}
+import 'support/http_helper.dart';
 
 void main() {
   group('Sarus.parsePort', () {
@@ -43,15 +33,20 @@ void main() {
       expect(server.isRunning, isTrue);
       expect(server.port, greaterThan(0));
 
-      final (rootStatus, rootBody, _) = await _get(server.port, '/');
+      final (rootStatus, rootBody, _) = await sendHttp('GET', server.port, '/');
       expect(rootStatus, HttpStatus.ok);
       expect(rootBody, 'Hello from Sarus!');
 
-      final (healthStatus, healthBody, _) = await _get(server.port, '/health');
+      final (healthStatus, healthBody, _) = await sendHttp(
+        'GET',
+        server.port,
+        '/health',
+      );
       expect(healthStatus, HttpStatus.ok);
       expect(jsonDecode(healthBody), {'status': 'ok'});
 
-      final (missingStatus, missingBody, _) = await _get(
+      final (missingStatus, missingBody, _) = await sendHttp(
+        'GET',
         server.port,
         '/missing',
       );
@@ -81,7 +76,11 @@ void main() {
       await server.start();
       addTearDown(server.stop);
 
-      final (boomStatus, boomBody, _) = await _get(server.port, '/boom');
+      final (boomStatus, boomBody, _) = await sendHttp(
+        'GET',
+        server.port,
+        '/boom',
+      );
       expect(boomStatus, HttpStatus.internalServerError);
       expect(jsonDecode(boomBody), {'error': 'Internal Server Error'});
       expect(
@@ -89,7 +88,7 @@ void main() {
         contains('Unhandled error handling GET /boom'),
       );
 
-      final (okStatus, okBody, _) = await _get(server.port, '/ping');
+      final (okStatus, okBody, _) = await sendHttp('GET', server.port, '/ping');
       expect(okStatus, HttpStatus.ok);
       expect(okBody, 'custom:/ping');
     });
@@ -112,7 +111,7 @@ void main() {
         expect(serverA.url.toString(), 'http://localhost:${serverA.port}');
         expect(serverA.connectionsInfo(), isNotNull);
 
-        final (_, _, rootHeaders) = await _get(serverA.port, '/');
+        final (_, _, rootHeaders) = await sendHttp('GET', serverA.port, '/');
         expect(rootHeaders.value('x-powered-by'), 'Sarus');
 
         final serverB = SarusServer(
@@ -178,7 +177,7 @@ void main() {
       await server.start();
       addTearDown(server.stop);
 
-      final (status, body, _) = await _get(server.port, '/');
+      final (status, body, _) = await sendHttp('GET', server.port, '/');
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(status, HttpStatus.ok);
       expect(body, 'survived');

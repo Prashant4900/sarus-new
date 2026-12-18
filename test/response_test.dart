@@ -4,26 +4,7 @@ import 'dart:io';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, List<int>, HttpHeaders)> _sendRaw(
-  String method,
-  int port,
-  String path, {
-  Map<String, String>? headers,
-  bool followRedirects = true,
-}) async {
-  final client = HttpClient()..findProxy = (_) => 'DIRECT';
-  try {
-    final request = await client.open(method, '127.0.0.1', port, path);
-    request.followRedirects = followRedirects;
-    headers?.forEach(request.headers.set);
-    final response = await request.close();
-    final chunks = <int>[];
-    await response.forEach(chunks.addAll);
-    return (response.statusCode, chunks, response.headers);
-  } finally {
-    client.close(force: true);
-  }
-}
+import 'support/http_helper.dart';
 
 class _ResponseTestApp extends SarusApplication {
   @override
@@ -144,7 +125,7 @@ void main() {
         await app.start(host: InternetAddress.loopbackIPv4, port: 0);
         addTearDown(app.stop);
 
-        final (bytesStatus, bytesBody, bytesHeaders) = await _sendRaw(
+        final (bytesStatus, bytesBody, bytesHeaders) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/bytes',
@@ -153,7 +134,7 @@ void main() {
         expect(bytesBody, [1, 2, 3, 4]);
         expect(bytesHeaders.contentType?.mimeType, ContentType.binary.mimeType);
 
-        final (streamStatus, streamBody, _) = await _sendRaw(
+        final (streamStatus, streamBody, _) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/stream',
@@ -161,7 +142,7 @@ void main() {
         expect(streamStatus, HttpStatus.ok);
         expect(utf8.decode(streamBody), 'hello stream');
 
-        final (htmlStatus, htmlBody, htmlHeaders) = await _sendRaw(
+        final (htmlStatus, htmlBody, htmlHeaders) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/html',
@@ -170,7 +151,7 @@ void main() {
         expect(utf8.decode(htmlBody), '<h1>Sarus</h1>');
         expect(htmlHeaders.contentType?.mimeType, 'text/html');
 
-        final (redirStatus, _, redirHeaders) = await _sendRaw(
+        final (redirStatus, _, redirHeaders) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/redirect',
@@ -179,7 +160,7 @@ void main() {
         expect(redirStatus, HttpStatus.found);
         expect(redirHeaders.value('location'), '/target');
 
-        final (movedStatus, _, movedHeaders) = await _sendRaw(
+        final (movedStatus, _, movedHeaders) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/moved',
@@ -188,7 +169,7 @@ void main() {
         expect(movedStatus, HttpStatus.movedPermanently);
         expect(movedHeaders.value('location'), '/new-target');
 
-        final (cookieStatus, _, cookieHeaders) = await _sendRaw(
+        final (cookieStatus, _, cookieHeaders) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/cookies',
@@ -197,7 +178,7 @@ void main() {
         expect(cookieHeaders['set-cookie'], hasLength(2));
         expect(cookieHeaders.value('x-remove'), isNull);
 
-        final (headStatus, headBody, headHeaders) = await _sendRaw(
+        final (headStatus, headBody, headHeaders) = await sendHttpBytes(
           'HEAD',
           app.boundPort,
           '/head-check',
@@ -206,7 +187,7 @@ void main() {
         expect(headBody, isEmpty);
         expect(headHeaders.contentLength, 11);
 
-        final (rateStatus, _, rateHeaders) = await _sendRaw(
+        final (rateStatus, _, rateHeaders) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/too-many',

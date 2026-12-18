@@ -13,14 +13,17 @@ Guidance for AI coding assistants working in the `sarus` repository.
 ## Key Files
 
 - `pubspec.yaml` — Workspace root (`workspace: [packages/sarus_cli, packages/sarus_lint]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
-- `lib/sarus.dart` — Public library entrypoint exporting `src/config/`, `src/core/`, `src/http/`, `src/logging/`, and `src/routing/` subsystem barrels.
-- `lib/src/core/` — `SarusApplication`, `Sarus.start`, and `SarusServer` (`GET /`, `GET /health`, `404` fallback, `500` error isolation).
+- `lib/sarus.dart` — Public library entrypoint exporting `src/config/`, `src/core/`, `src/http/`, `src/logging/`, `src/realtime/`, `src/routing/`, `src/static/`, and `src/testing/` subsystem barrels.
+- `lib/src/core/` — `SarusApplication` (`handle`, `handleRequest`, `start`, `stop`), `Sarus` (`start`, `parsePort`), and `SarusServer` (TLS, `shared`, `backlog`, `idleTimeout`, `autoCompress`, `poweredByHeader`, guarded zone, WebSocket/socket shutdown tracking).
 - `lib/src/config/` — `SarusConfig`, `CorsConfig`, and `SarusEnv`.
-- `lib/src/http/` — `Request`, `Response`, `SarusMiddleware`, and `HttpException`.
+- `lib/src/http/` — `Request` (`Request.test`), `Response` (`webSocket`, `hijack`, `readAsJson`, `withoutBody`), `FormData`, `SarusMiddleware`, built-in middlewares (`middlewares.dart`), and `HttpException`.
 - `lib/src/logging/` — `SarusLogger`, `LogLevel`, and `LoggingMiddleware`.
-- `lib/src/routing/` — `SarusRouter`, `SarusController`, and `SarusEndpoint`.
+- `lib/src/realtime/` — `webSocketHandler` (`WebSocketChannel` / `StreamChannel`).
+- `lib/src/routing/` — `PathTrie`, `SarusRouter`, `SarusController`, and `SarusEndpoint`.
+- `lib/src/static/` — `createStaticHandler` (`package:mime`, `package:http_parser`, `package:path`).
+- `lib/src/testing/` — `SarusTestClient`.
 - `example/` — Standalone starter app (`example/bin/server.dart` + `example/lib/main.dart` + `example/lib/config/` + `example/lib/auth/`).
-- `test/` — Tests (`server_test.dart`, `application_test.dart`, `config_test.dart`, `env_test.dart`, `router_test.dart`).
+- `test/` — Feature-based tests (`application_test.dart`, `config_test.dart`, `env_test.dart`, `logging_test.dart`, `middlewares_test.dart`, `path_trie_test.dart`, `request_test.dart`, `response_test.dart`, `router_test.dart`, `server_test.dart`, `static_handler_test.dart`, `test_client_test.dart`, `websocket_test.dart`, plus shared `test/support/http_helper.dart`).
 - `packages/sarus_cli/pubspec.yaml` — CLI package manifest (`resolution: workspace`, `executables: sarus: sarus`).
 - `packages/sarus_cli/bin/sarus.dart` — `sarus` CLI entrypoint.
 - `packages/sarus_lint/` — Lint package exposing `package:sarus_lint/analysis_options.yaml`.
@@ -40,7 +43,7 @@ Prefer the `Makefile` shortcuts or Melos directly:
 
 ## Conventions & Guardrails
 
-- **Separation of concerns:** Keep `sarus` minimal and production-ready without file watchers or CLI dependencies. Development-only tooling (like `sarus dev` hot restart) belongs in `sarus_cli`.
+- **Separation of concerns & dependencies:** Keep `sarus` independent of competing HTTP frameworks (`shelf`, `relic`) and free of file watchers or CLI dependencies (which belong in `sarus_cli`). Prefer mature official `dart-lang` utility packages (e.g., `mime`, `http_parser`, `path`, `http_methods`, `async`, `clock`, `collection`, `convert`, `meta`, `stack_trace`, `stream_channel`, `web_socket_channel`, `uuid`, `watcher`) over hand-rolling low-level utilities; ask before adding new dependencies.
 - **CLI naming:** Keep the package named `sarus_cli` and expose the executable only as `sarus` (`packages/sarus_cli/bin/sarus.dart`). Do not add a `sarus` executable to the root `sarus` package.
 - **Linting & formatting:** Core packages (`sarus`, `sarus_cli`) use `package:very_good_analysis/analysis_options.yaml`, while `sarus_lint` (`package:sarus_lint/analysis_options.yaml`) is for templates and user apps (like `example/`). All packages run `dart analyze --fatal-infos`:
   - Add dartdoc (`///`) to all public APIs.

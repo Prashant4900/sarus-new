@@ -4,32 +4,11 @@ import 'dart:io';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
+import 'support/http_helper.dart';
+
 class _Note {
   const new(this.text);
   final String text;
-}
-
-Future<(int, List<int>, HttpHeaders)> _sendRaw(
-  String method,
-  int port,
-  String path, {
-  Map<String, String>? headers,
-  List<int>? body,
-}) async {
-  final client = HttpClient()..findProxy = (_) => 'DIRECT';
-  try {
-    final request = await client.open(method, '127.0.0.1', port, path);
-    headers?.forEach(request.headers.set);
-    if (body != null) {
-      request.add(body);
-    }
-    final response = await request.close();
-    final chunks = <int>[];
-    await response.forEach(chunks.addAll);
-    return (response.statusCode, chunks, response.headers);
-  } finally {
-    client.close(force: true);
-  }
 }
 
 class _RequestInspectApp extends SarusApplication {
@@ -167,7 +146,7 @@ void main() {
         await app.start(host: InternetAddress.loopbackIPv4, port: 0);
         addTearDown(app.stop);
 
-        final (concStatus, concBody, _) = await _sendRaw(
+        final (concStatus, concBody, _) = await sendHttpBytes(
           'POST',
           app.boundPort,
           '/echo-concurrent',
@@ -179,7 +158,7 @@ void main() {
           'len': 18,
         });
 
-        final (badUtf8Status, badUtf8Body, _) = await _sendRaw(
+        final (badUtf8Status, badUtf8Body, _) = await sendHttpBytes(
           'POST',
           app.boundPort,
           '/echo-concurrent',
@@ -190,7 +169,7 @@ void main() {
           'error': 'Invalid UTF-8 request body.',
         });
 
-        final (largeStatus, _, _) = await _sendRaw(
+        final (largeStatus, _, _) = await sendHttpBytes(
           'POST',
           app.boundPort,
           '/echo-concurrent',
@@ -198,7 +177,7 @@ void main() {
         );
         expect(largeStatus, HttpStatus.requestEntityTooLarge);
 
-        final (listStatus, listBody, _) = await _sendRaw(
+        final (listStatus, listBody, _) = await sendHttpBytes(
           'POST',
           app.boundPort,
           '/json-list',
@@ -207,7 +186,7 @@ void main() {
         expect(listStatus, HttpStatus.ok);
         expect(jsonDecode(utf8.decode(listBody)), {'count': 3});
 
-        final (urlFormStatus, urlFormBody, _) = await _sendRaw(
+        final (urlFormStatus, urlFormBody, _) = await sendHttpBytes(
           'POST',
           app.boundPort,
           '/form',
@@ -234,7 +213,7 @@ void main() {
           '--$boundary--',
           '',
         ].join('\r\n');
-        final (multiStatus, multiBody, _) = await _sendRaw(
+        final (multiStatus, multiBody, _) = await sendHttpBytes(
           'POST',
           app.boundPort,
           '/form',
@@ -254,7 +233,7 @@ void main() {
         });
 
         final basicToken = base64Encode(utf8.encode('alice:s:ecret'));
-        final (inspectStatus, inspectBody, _) = await _sendRaw(
+        final (inspectStatus, inspectBody, _) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/inspect/42?tag=a&tag=b&page=2&active=yes',
@@ -275,7 +254,7 @@ void main() {
           'hasRemote': true,
         });
 
-        final (badIntStatus, _, _) = await _sendRaw(
+        final (badIntStatus, _, _) = await sendHttpBytes(
           'GET',
           app.boundPort,
           '/inspect/not-an-int',

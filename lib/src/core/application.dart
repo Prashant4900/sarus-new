@@ -226,12 +226,9 @@ abstract class SarusApplication {
       controllers.forEach(rootRouter.controller);
       routers.forEach(rootRouter.mount);
 
-      var compiled = rootRouter.compile();
-      if (!compiled.hasRoute('GET', '/health')) {
-        rootRouter.get('/health', (_) => Response.json({'status': 'ok'}));
-        compiled = rootRouter.compile();
-      }
-      _compiledRouter = compiled;
+      _compiledRouter = rootRouter.compile(
+        defaultHealthHandler: (_) => Response.json({'status': 'ok'}),
+      );
     }();
 
     _initFuture = init;

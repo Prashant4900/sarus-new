@@ -1,33 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, String, HttpHeaders)> _request(
-  String method,
-  int port,
-  String path, {
-  Map<String, String>? headers,
-  List<int>? body,
-}) async {
-  final client = HttpClient()
-    ..autoUncompress = true
-    ..findProxy = (_) => 'DIRECT';
-  try {
-    final request = await client.open(method, '127.0.0.1', port, path);
-    headers?.forEach(request.headers.set);
-    if (body != null) {
-      request.add(body);
-    }
-    final response = await request.close();
-    final responseBody = await utf8.decodeStream(response);
-    return (response.statusCode, responseBody, response.headers);
-  } finally {
-    client.close(force: true);
-  }
-}
+import 'support/http_helper.dart';
 
 class _MiddlewareApp extends SarusApplication {
   @override
@@ -205,7 +182,7 @@ void main() {
       await app.start(host: InternetAddress.loopbackIPv4, port: 0);
       addTearDown(app.stop);
 
-      final (status, _, headers) = await _request('GET', app.boundPort, '/id');
+      final (status, _, headers) = await sendHttp('GET', app.boundPort, '/id');
       expect(status, HttpStatus.ok);
       expect(headers.value('x-powered-by'), 'Sarus');
       expect(headers.value('x-request-id'), isNotNull);

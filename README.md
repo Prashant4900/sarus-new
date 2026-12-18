@@ -48,12 +48,16 @@ Future<void> main() => Sarus.start(App());
 ```
 
 Built-in capabilities:
-- Class-based composable `SarusRouter` sub-router graph with `:param` path matching and cycle/collision checks
-- `SarusController` (grouped routes) and optional verb-per-method `SarusEndpoint` (`get`, `post`, `put`, `patch`, `delete`, automatic `405`)
-- Reusable `SarusMiddleware` (`App → Router → Controller → Endpoint/Route`) and typed `HttpException` JSON responses
-- `SarusConfig`, `CorsConfig` (`OPTIONS` preflight + headers), and allowlisted flavor-aware `.env` loading via `SarusEnv`
-- Request activity & lifecycle logging via `SarusLogger` and `LoggingMiddleware`
-- Built-in `GET /health`, `404` fallback, `500` error isolation, and graceful `SIGINT`/`SIGTERM` shutdown
+- Class-based composable `SarusRouter` sub-router graph backed by a `PathTrie` (`literal > :param > * > **/*name`) with cycle, duplicate, and collision checks
+- `SarusController` (grouped routes) and optional verb-per-method `SarusEndpoint` (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`, automatic `HEAD` fallback and `405` with `Allow`)
+- Reusable `SarusMiddleware` (`App → Router → Controller → Endpoint/Route`) with built-in `LoggingMiddleware`, `CorsMiddleware`, `RequestIdMiddleware` (UUID v4), `SecurityHeadersMiddleware`, `BodyLimitMiddleware`, and `TimeoutMiddleware`
+- Rich `Request` / `Response` primitives (cached size-limited body decoding, `FormData` & multipart uploads via `mime`/`http_parser`, cookies, Bearer/Basic auth helpers, redirects, streaming, and typed `HttpException` JSON responses)
+- `SarusConfig`, spec-compliant `CorsConfig` (`OPTIONS` preflight, `Vary: Origin`, credentials), and allowlisted flavor-aware `.env` loading via `SarusEnv`
+- Safe static file serving via `createStaticHandler` (traversal & symlink-escape checks, MIME + magic-byte sniffing, `ETag`/`If-None-Match`, `If-Modified-Since`, `Cache-Control`, `HEAD`, `defaultDocument`, `spaFallback`)
+- Real-time support via `webSocketHandler` (`WebSocketChannel`, origin CSRF checks, subprotocol negotiation, `pingInterval`) and `Response.hijack` (`StreamChannel`), tracked for graceful shutdown (`1001 Going Away` + `grace` timeout)
+- Fast in-memory testing via `Request.test`, `SarusApplication.handle`, and `SarusTestClient`
+- Production server options: TLS (`SecurityContext`), `shared` binding, `backlog`, `idleTimeout`, `autoCompress`, `poweredByHeader`, guarded-zone error isolation, `PORT` validation, and graceful `SIGINT`/`SIGTERM` shutdown
+- Companion `sarus` CLI (`create`, `module`, `gen-env`, `dev` watcher/restart, and Docker `build` bundles)
 
 ## Development
 

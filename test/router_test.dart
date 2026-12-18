@@ -5,27 +5,7 @@ import 'dart:io';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, String, HttpHeaders)> _send(
-  String method,
-  int port,
-  String path, {
-  Map<String, String>? headers,
-  String? body,
-}) async {
-  final client = HttpClient()..findProxy = (_) => 'DIRECT';
-  try {
-    final request = await client.open(method, '127.0.0.1', port, path);
-    headers?.forEach(request.headers.set);
-    if (body != null) {
-      request.write(body);
-    }
-    final response = await request.close();
-    final responseBody = await utf8.decodeStream(response);
-    return (response.statusCode, responseBody, response.headers);
-  } finally {
-    client.close(force: true);
-  }
-}
+import 'support/http_helper.dart';
 
 class _TraceMiddleware extends SarusMiddleware {
   const new(this.label, this.log);
@@ -258,7 +238,7 @@ void main() {
         await app.start(host: InternetAddress.loopbackIPv4, port: 0);
         addTearDown(app.stop);
 
-        final (pingStatus, pingBody, _) = await _send(
+        final (pingStatus, pingBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/api/v1/users/ping',
@@ -279,7 +259,7 @@ void main() {
           'after:app',
         ]);
 
-        final (postPingStatus, postPingBody, _) = await _send(
+        final (postPingStatus, postPingBody, _) = await sendHttp(
           'POST',
           app.boundPort,
           '/api/v1/users/ping',
@@ -287,7 +267,7 @@ void main() {
         expect(postPingStatus, HttpStatus.created);
         expect(jsonDecode(postPingBody), {'posted': true});
 
-        final (deletePingStatus, deletePingBody, _) = await _send(
+        final (deletePingStatus, deletePingBody, _) = await sendHttp(
           'DELETE',
           app.boundPort,
           '/api/v1/users/ping',
@@ -295,7 +275,7 @@ void main() {
         expect(deletePingStatus, HttpStatus.methodNotAllowed);
         expect(jsonDecode(deletePingBody), {'error': 'Method Not Allowed'});
 
-        final (unauthStatus, unauthBody, _) = await _send(
+        final (unauthStatus, unauthBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/api/v1/users/me',
@@ -303,7 +283,7 @@ void main() {
         expect(unauthStatus, HttpStatus.unauthorized);
         expect(jsonDecode(unauthBody), {'error': 'Invalid token'});
 
-        final (meStatus, meBody, _) = await _send(
+        final (meStatus, meBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/api/v1/users/me',
@@ -312,7 +292,7 @@ void main() {
         expect(meStatus, HttpStatus.ok);
         expect(jsonDecode(meBody), {'user': 'alice'});
 
-        final (userStatus, userBody, _) = await _send(
+        final (userStatus, userBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/api/v1/users/42?tab=profile',
@@ -320,7 +300,7 @@ void main() {
         expect(userStatus, HttpStatus.ok);
         expect(jsonDecode(userBody), {'id': '42', 'tab': 'profile'});
 
-        final (createStatus, createBody, _) = await _send(
+        final (createStatus, createBody, _) = await sendHttp(
           'POST',
           app.boundPort,
           '/api/v1/users',
@@ -329,7 +309,7 @@ void main() {
         expect(createStatus, HttpStatus.created);
         expect(jsonDecode(createBody), {'created': 'sarus'});
 
-        final (badJsonStatus, badJsonBody, _) = await _send(
+        final (badJsonStatus, badJsonBody, _) = await sendHttp(
           'POST',
           app.boundPort,
           '/api/v1/users',
@@ -394,7 +374,7 @@ void main() {
         await app.start(host: InternetAddress.loopbackIPv4, port: 0);
         addTearDown(app.stop);
 
-        final (litStatus, litBody, _) = await _send(
+        final (litStatus, litBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/items/special/',
@@ -402,7 +382,7 @@ void main() {
         expect(litStatus, HttpStatus.ok);
         expect(litBody, 'literal');
 
-        final (btStatus, btBody, _) = await _send(
+        final (btStatus, btBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/items/special/details',
@@ -410,7 +390,7 @@ void main() {
         expect(btStatus, HttpStatus.ok);
         expect(btBody, 'param:special');
 
-        final (postSpecialStatus, postSpecialBody, _) = await _send(
+        final (postSpecialStatus, postSpecialBody, _) = await sendHttp(
           'POST',
           app.boundPort,
           '/items/special',
@@ -418,7 +398,7 @@ void main() {
         expect(postSpecialStatus, HttpStatus.ok);
         expect(postSpecialBody, 'post:special');
 
-        final (decStatus, decBody, _) = await _send(
+        final (decStatus, decBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/items/hello%20world',
@@ -446,7 +426,7 @@ void main() {
         expect(rawHttp, startsWith('HTTP/1.1 200'));
         expect(rawHttp, endsWith('id:%ZZ'));
 
-        final (wildStatus, wildBody, _) = await _send(
+        final (wildStatus, wildBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/wild/one',
@@ -454,7 +434,7 @@ void main() {
         expect(wildStatus, HttpStatus.ok);
         expect(wildBody, 'wildcard');
 
-        final (fileStatus, fileBody, _) = await _send(
+        final (fileStatus, fileBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/files/docs/2026/report.pdf',
@@ -462,7 +442,7 @@ void main() {
         expect(fileStatus, HttpStatus.ok);
         expect(fileBody, 'file:docs/2026/report.pdf');
 
-        final (emptyFileStatus, emptyFileBody, _) = await _send(
+        final (emptyFileStatus, emptyFileBody, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/files',
@@ -470,7 +450,7 @@ void main() {
         expect(emptyFileStatus, HttpStatus.ok);
         expect(emptyFileBody, 'file:');
 
-        final (headStatus, headBody, headHeaders) = await _send(
+        final (headStatus, headBody, headHeaders) = await sendHttp(
           'HEAD',
           app.boundPort,
           '/items/42',
@@ -479,7 +459,7 @@ void main() {
         expect(headBody, isEmpty);
         expect(headHeaders.contentLength, 5);
 
-        final (expHeadStatus, _, expHeadHeaders) = await _send(
+        final (expHeadStatus, _, expHeadHeaders) = await sendHttp(
           'HEAD',
           app.boundPort,
           '/explicit-head',
@@ -487,7 +467,7 @@ void main() {
         expect(expHeadStatus, HttpStatus.noContent);
         expect(expHeadHeaders.value('x-head'), 'explicit');
 
-        final (mnaStatus, mnaBody, mnaHeaders) = await _send(
+        final (mnaStatus, mnaBody, mnaHeaders) = await sendHttp(
           'DELETE',
           app.boundPort,
           '/items/42',
@@ -496,7 +476,7 @@ void main() {
         expect(jsonDecode(mnaBody), {'error': 'Method Not Allowed'});
         expect(mnaHeaders.value('allow'), 'GET, HEAD, POST');
 
-        final (anyStatus, anyBody, _) = await _send(
+        final (anyStatus, anyBody, _) = await sendHttp(
           'PATCH',
           app.boundPort,
           '/any',
@@ -504,7 +484,7 @@ void main() {
         expect(anyStatus, HttpStatus.ok);
         expect(anyBody, 'any:PATCH');
 
-        final (epHeadStatus, epHeadBody, epHeadHeaders) = await _send(
+        final (epHeadStatus, epHeadBody, epHeadHeaders) = await sendHttp(
           'HEAD',
           app.boundPort,
           '/ep',
@@ -513,7 +493,7 @@ void main() {
         expect(epHeadBody, isEmpty);
         expect(epHeadHeaders.contentLength, 13);
 
-        final (epOptStatus, epOptBody, _) = await _send(
+        final (epOptStatus, epOptBody, _) = await sendHttp(
           'OPTIONS',
           app.boundPort,
           '/ep',
@@ -521,12 +501,12 @@ void main() {
         expect(epOptStatus, HttpStatus.ok);
         expect(epOptBody, 'endpoint-opt');
 
-        final (healthGetStatus, _, _) = await _send(
+        final (healthGetStatus, _, _) = await sendHttp(
           'GET',
           app.boundPort,
           '/health',
         );
-        final (healthPostStatus, healthPostBody, _) = await _send(
+        final (healthPostStatus, healthPostBody, _) = await sendHttp(
           'POST',
           app.boundPort,
           '/health',
@@ -544,7 +524,7 @@ void main() {
         await app.start(host: InternetAddress.loopbackIPv4, port: 0);
         addTearDown(app.stop);
 
-        final (optStatus, _, optHeaders) = await _send(
+        final (optStatus, _, optHeaders) = await sendHttp(
           'OPTIONS',
           app.boundPort,
           '/items/42',

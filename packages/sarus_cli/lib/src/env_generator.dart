@@ -423,9 +423,7 @@ class _EnvSpec {
         flavors['${entry.key}'] = '${entry.value}';
       }
     } else {
-      throw const FormatException(
-        'Expected "sarus.env.flavors" to be a YAML map.',
-      );
+      throw const FormatException('Expected "env.flavors" to be a YAML map.');
     }
 
     final variables = <_EnvVariableSpec>[];
@@ -434,7 +432,7 @@ class _EnvSpec {
     if (rawVars != null) {
       if (rawVars is! YamlMap) {
         throw const FormatException(
-          'Expected "sarus.env.variables" to be a YAML map.',
+          'Expected "env.variables" to be a YAML map.',
         );
       }
       for (final entry in rawVars.entries) {

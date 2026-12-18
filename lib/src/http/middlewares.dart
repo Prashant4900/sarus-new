@@ -137,9 +137,10 @@ class SecurityHeadersMiddleware extends SarusMiddleware {
       'Permissions-Policy': ?permissionsPolicy,
     };
 
+    final existing = response.headersAll;
     final updates = <String, Object?>{};
     defaults.forEach((key, value) {
-      if (!response.headers.containsKey(key)) {
+      if (!existing.containsKey(key)) {
         updates[key] = value;
       }
     });

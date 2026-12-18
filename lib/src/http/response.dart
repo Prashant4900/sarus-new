@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:async/async.dart';
 import 'package:http_parser/http_parser.dart';
+import 'package:sarus/src/http/header_utils.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -291,16 +292,7 @@ class Response {
       }
       onWebSocket?.call(socket);
       final channel = IOWebSocketChannel(socket);
-      unawaited(
-        Future<void>.sync(() => onConnection(channel, protocol))
-            .catchError((Object error, StackTrace stackTrace) {
-              if (onError != null) {
-                onError(error, stackTrace);
-              } else {
-                Zone.current.handleUncaughtError(error, stackTrace);
-              }
-            }),
-      );
+      _runUpgradeCallback(() => onConnection(channel, protocol), onError);
     }
 
     return Response._raw(
@@ -330,16 +322,7 @@ class Response {
       );
       onSocket?.call(socket);
       final channel = StreamChannel<List<int>>(socket, socket);
-      unawaited(
-        Future<void>.sync(() => onHijack(channel))
-            .catchError((Object error, StackTrace stackTrace) {
-              if (onError != null) {
-                onError(error, stackTrace);
-              } else {
-                Zone.current.handleUncaughtError(error, stackTrace);
-              }
-            }),
-      );
+      _runUpgradeCallback(() => onHijack(channel), onError);
     }
 
     return Response._raw(
@@ -608,9 +591,24 @@ class Response {
     return null;
   }
 
+  static void _runUpgradeCallback(
+    FutureOr<void> Function() action,
+    void Function(Object error, StackTrace stackTrace)? onError,
+  ) {
+    unawaited(
+      Future<void>.sync(action)
+          .catchError((Object error, StackTrace stackTrace) {
+            if (onError != null) {
+              onError(error, stackTrace);
+            } else {
+              Zone.current.handleUncaughtError(error, stackTrace);
+            }
+          }),
+    );
+  }
+
   static bool _hasHeader(Map<String, List<String>> headers, String name) {
-    return headers.containsKey(name) ||
-        headers.keys.any((key) => key.toLowerCase() == name.toLowerCase());
+    return headers.containsKey(name);
   }
 
   static Map<String, List<String>> _normalizeHeaders(Map<String, Object> raw) {
@@ -619,7 +617,7 @@ class Response {
     }
     final result = CaseInsensitiveMap<List<String>>();
     raw.forEach((key, value) {
-      result[key] = _coerceHeaderValues(value);
+      result[key] = coerceHeaderValues(value);
     });
     return UnmodifiableMapView(result);
   }
@@ -638,19 +636,9 @@ class Response {
     updates.forEach((key, value) {
       result.remove(key);
       if (value != null) {
-        result[key] = _coerceHeaderValues(value);
+        result[key] = coerceHeaderValues(value);
       }
     });
     return UnmodifiableMapView(result);
-  }
-
-  static List<String> _coerceHeaderValues(Object value) {
-    if (value is Iterable<String>) {
-      return List.unmodifiable(value);
-    }
-    if (value is Iterable<Object?>) {
-      return List.unmodifiable(value.map((item) => '$item'));
-    }
-    return List.unmodifiable(['$value']);
   }
 }

@@ -107,9 +107,7 @@ String? _negotiateProtocol(Request request, Set<String>? allowedProtocols) {
   if (allowedProtocols == null || allowedProtocols.isEmpty) {
     return null;
   }
-  final values = request.headersAll.entries
-      .where((entry) => entry.key.toLowerCase() == 'sec-websocket-protocol')
-      .expand((entry) => entry.value);
+  final values = request.headersAll['sec-websocket-protocol'] ?? const [];
   for (final header in values) {
     for (final candidate in header.split(',')) {
       final trimmed = candidate.trim();

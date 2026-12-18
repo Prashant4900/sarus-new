@@ -77,24 +77,18 @@ class SarusServer {
   /// Registers an upgraded [WebSocket] so [stop] sends a `1001 Going Away`
   /// close frame during shutdown.
   void trackWebSocket(WebSocket socket) {
-    if (_webSockets.add(socket)) {
-      unawaited(
-        socket.done
-            .then((_) {}, onError: (_) {})
-            .whenComplete(() => _webSockets.remove(socket)),
-      );
-    }
+    _track(_webSockets, socket, socket.done);
   }
 
   /// Registers a hijacked raw [Socket] so [stop] closes (or destroys) it during
   /// shutdown.
   void trackSocket(Socket socket) {
-    if (_hijackedSockets.add(socket)) {
-      unawaited(
-        socket.done
-            .then((_) {}, onError: (_) {})
-            .whenComplete(() => _hijackedSockets.remove(socket)),
-      );
+    _track(_hijackedSockets, socket, socket.done);
+  }
+
+  static void _track<T>(Set<T> set, T item, Future<dynamic> done) {
+    if (set.add(item)) {
+      unawaited(_ignoreErrors(done).whenComplete(() => set.remove(item)));
     }
   }
 
@@ -229,6 +223,8 @@ class SarusServer {
   }
 
   Future<void> _forceCloseConnections(HttpServer server) async {
+    // dart:io's WebSocket API does not expose raw socket destroy(), so send a
+    // best-effort 1001 close frame without blocking forced shutdown.
     for (final ws in _webSockets.toList()) {
       unawaited(
         _ignoreErrors(

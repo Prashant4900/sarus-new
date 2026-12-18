@@ -8,7 +8,6 @@ import 'package:test/test.dart';
 class _RealtimeTestApp extends SarusApplication {
   final Completer<String?> negotiatedProtocol = Completer<String?>();
   final Completer<String?> seenRequestId = Completer<String?>();
-  final Completer<int?> serverCloseCode = Completer<int?>();
 
   @override
   bool get logRequests => false;
@@ -30,11 +29,6 @@ class _RealtimeTestApp extends SarusApplication {
             }
             channel.stream.listen(
               (message) => channel.sink.add('echo:$message'),
-              onDone: () {
-                if (!serverCloseCode.isCompleted) {
-                  serverCloseCode.complete(channel.closeCode);
-                }
-              },
             );
           },
           protocols: const ['chat.v1', 'json'],

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:collection/collection.dart';
 import 'package:http_parser/http_parser.dart';
 import 'package:sarus/src/http/form_data.dart';
+import 'package:sarus/src/http/header_utils.dart';
 import 'package:sarus/src/http/http_exception.dart';
 
 const Object _unset = Object();
@@ -74,7 +75,7 @@ class Request {
     final resolvedUri = uri ?? parseTestUri(path);
     final normalizedHeaders = CaseInsensitiveMap<List<String>>();
     headers?.forEach((key, value) {
-      normalizedHeaders[key] = _coerceHeaderValues(value);
+      normalizedHeaders[key] = coerceHeaderValues(value);
     });
 
     final Uint8List preloadedBytes;
@@ -101,19 +102,10 @@ class Request {
       );
     }
 
-    final hasCustomLimit = !identical(maxBodyBytes, _unset);
-    final int? resolvedMaxBodyBytes;
-    if (!hasCustomLimit) {
-      resolvedMaxBodyBytes = defaultMaxBodyBytes;
-    } else if (maxBodyBytes is int?) {
-      resolvedMaxBodyBytes = maxBodyBytes;
-    } else {
-      throw ArgumentError.value(
-        maxBodyBytes,
-        'maxBodyBytes',
-        'Expected int or null.',
-      );
-    }
+    final (hasCustomLimit, resolvedMaxBodyBytes) = _resolveMaxBodyBytes(
+      maxBodyBytes,
+      fallback: defaultMaxBodyBytes,
+    );
 
     return Request._(
       null,
@@ -126,6 +118,7 @@ class Request {
       methodOverride: normalizedMethod,
       headersOverride: UnmodifiableMapView(normalizedHeaders),
       preloadedBytes: preloadedBytes,
+      headersNormalized: true,
     );
   }
 
@@ -138,11 +131,19 @@ class Request {
     this.hasExplicitMaxBodyBytes = false,
     this._uriOverride,
     this._methodOverride,
-    this._headersOverride,
+    Map<String, List<String>>? headersOverride,
     this._preloadedBytes,
+    bool headersNormalized = false,
   }) : params = Map.unmodifiable(params),
        _remaining = remaining == null ? null : List.unmodifiable(remaining),
-       _locals = locals ?? {};
+       _locals = locals ?? {},
+       _headersOverride = headersOverride == null
+           ? null
+           : (headersNormalized
+                 ? headersOverride
+                 : UnmodifiableMapView(
+                     CaseInsensitiveMap<List<String>>.from(headersOverride),
+                   ));
 
   /// Parses a relative path or full URL string for [Request.test].
   static Uri parseTestUri(String path) {
@@ -156,14 +157,21 @@ class Request {
     return Uri.parse(trimmed.startsWith('/') ? trimmed : '/$trimmed');
   }
 
-  static List<String> _coerceHeaderValues(Object value) {
-    if (value is Iterable<String>) {
-      return List.unmodifiable(value);
+  static (bool, int?) _resolveMaxBodyBytes(
+    Object? rawLimit, {
+    required int? fallback,
+  }) {
+    if (identical(rawLimit, _unset)) {
+      return (false, fallback);
     }
-    if (value is Iterable<Object?>) {
-      return List.unmodifiable(value.map((item) => '$item'));
+    if (rawLimit is int?) {
+      return (true, rawLimit);
     }
-    return List.unmodifiable(['$value']);
+    throw ArgumentError.value(
+      rawLimit,
+      'maxBodyBytes',
+      'Expected int or null.',
+    );
   }
 
   /// Default maximum request body size (`10 MB`).
@@ -270,11 +278,8 @@ class Request {
   String? header(String name) {
     final override = _headersOverride;
     if (override != null) {
-      final target = name.toLowerCase();
-      final match = override.entries.firstWhereOrNull(
-        (entry) => entry.key.toLowerCase() == target && entry.value.isNotEmpty,
-      );
-      return match?.value.join(', ');
+      final values = override[name];
+      return (values == null || values.isEmpty) ? null : values.join(', ');
     }
     return raw.headers.value(name);
   }
@@ -591,19 +596,10 @@ class Request {
     Object? maxBodyBytes = _unset,
     Uint8List? bodyBytes,
   }) {
-    final nextHasExplicitLimit = !identical(maxBodyBytes, _unset);
-    final int? resolvedMaxBodyBytes;
-    if (!nextHasExplicitLimit) {
-      resolvedMaxBodyBytes = this.maxBodyBytes;
-    } else if (maxBodyBytes is int?) {
-      resolvedMaxBodyBytes = maxBodyBytes;
-    } else {
-      throw ArgumentError.value(
-        maxBodyBytes,
-        'maxBodyBytes',
-        'Expected int or null.',
-      );
-    }
+    final (nextHasExplicitLimit, resolvedMaxBodyBytes) = _resolveMaxBodyBytes(
+      maxBodyBytes,
+      fallback: this.maxBodyBytes,
+    );
 
     return Request._(
         _raw,
@@ -617,6 +613,7 @@ class Request {
         methodOverride: method ?? _methodOverride,
         headersOverride: headers ?? _headersOverride,
         preloadedBytes: bodyBytes ?? _preloadedBytes,
+        headersNormalized: headers == null,
       )
       .._bytesCompleter = bodyBytes == null ? _bytesCompleter : null
       .._cachedConnectionInfo = _cachedConnectionInfo

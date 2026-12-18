@@ -17,7 +17,7 @@ bool isValidPackageName(String name) => _packageNamePattern.hasMatch(name);
 /// for [projectName].
 ///
 /// `lib/gen/env.g.dart` and `.env.example` are generated afterward from the
-/// emitted `pubspec.yaml` via `EnvGenerator.generateIfConfigured`.
+/// emitted `sarus.yaml` via `EnvGenerator.generateIfConfigured`.
 Map<String, String> buildProjectTemplate(
   String projectName, {
   String? sdkVersion,

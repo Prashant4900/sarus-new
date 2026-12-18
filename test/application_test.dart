@@ -5,23 +5,7 @@ import 'dart:io';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, String, HttpHeaders)> _request(
-  String method,
-  int port,
-  String path, {
-  Map<String, String>? headers,
-}) async {
-  final client = HttpClient()..findProxy = (_) => 'DIRECT';
-  try {
-    final request = await client.open(method, '127.0.0.1', port, path);
-    headers?.forEach(request.headers.set);
-    final response = await request.close();
-    final body = await utf8.decodeStream(response);
-    return (response.statusCode, body, response.headers);
-  } finally {
-    client.close(force: true);
-  }
-}
+import 'support/http_helper.dart';
 
 class _DefaultApp extends SarusApplication;
 
@@ -87,7 +71,7 @@ void main() {
       expect(app.isRunning, isTrue);
       expect(app.boundPort, server.port);
 
-      final (healthStatus, healthBody, healthHeaders) = await _request(
+      final (healthStatus, healthBody, healthHeaders) = await sendHttp(
         'GET',
         app.boundPort,
         '/health',
@@ -96,7 +80,7 @@ void main() {
       expect(jsonDecode(healthBody), {'status': 'ok'});
       expect(healthHeaders.value('Access-Control-Allow-Origin'), isNull);
 
-      final (missingStatus, missingBody, _) = await _request(
+      final (missingStatus, missingBody, _) = await sendHttp(
         'GET',
         app.boundPort,
         '/missing',
@@ -118,7 +102,7 @@ void main() {
       expect(app.setupCalled, isTrue);
       await expectLater(() => app.start(port: 0), throwsStateError);
 
-      final (homeStatus, homeBody, homeHeaders) = await _request(
+      final (homeStatus, homeBody, homeHeaders) = await sendHttp(
         'GET',
         app.boundPort,
         '/',
@@ -130,7 +114,7 @@ void main() {
         'https://example.com',
       );
 
-      final (postStatus, postBody, _) = await _request(
+      final (postStatus, postBody, _) = await sendHttp(
         'POST',
         app.boundPort,
         '/items',
@@ -138,7 +122,7 @@ void main() {
       expect(postStatus, HttpStatus.created);
       expect(jsonDecode(postBody), {'created': true});
 
-      final (optionsStatus, _, optionsHeaders) = await _request(
+      final (optionsStatus, _, optionsHeaders) = await sendHttp(
         'OPTIONS',
         app.boundPort,
         '/items',
@@ -168,7 +152,7 @@ void main() {
         await app.start(host: InternetAddress.loopbackIPv4, port: 0);
         addTearDown(app.stop);
 
-        final (okStatus, _, okHeaders) = await _request(
+        final (okStatus, _, okHeaders) = await sendHttp(
           'OPTIONS',
           app.boundPort,
           '/items',
@@ -184,7 +168,7 @@ void main() {
         expect(okHeaders.value('access-control-max-age'), '3600');
         expect(okHeaders.value('vary'), contains('Origin'));
 
-        final (_, _, blockedHeaders) = await _request(
+        final (_, _, blockedHeaders) = await sendHttp(
           'GET',
           app.boundPort,
           '/',
@@ -193,14 +177,14 @@ void main() {
         expect(blockedHeaders.value('access-control-allow-origin'), isNull);
         expect(blockedHeaders.value('vary'), contains('Origin'));
 
-        final (_, _, noOriginHeaders) = await _request(
+        final (_, _, noOriginHeaders) = await sendHttp(
           'GET',
           app.boundPort,
           '/',
         );
         expect(noOriginHeaders.value('access-control-allow-origin'), isNull);
 
-        final (optStatus, optBody, _) = await _request(
+        final (optStatus, optBody, _) = await sendHttp(
           'OPTIONS',
           app.boundPort,
           '/custom-options',
@@ -209,7 +193,7 @@ void main() {
         expect(optStatus, HttpStatus.ok);
         expect(optBody, 'custom-opt');
 
-        final (errStatus, errBody, errHeaders) = await _request(
+        final (errStatus, errBody, errHeaders) = await sendHttp(
           'GET',
           app.boundPort,
           '/boom',
