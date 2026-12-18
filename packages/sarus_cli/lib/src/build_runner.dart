@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:sarus_cli/src/env_generator.dart';
@@ -140,15 +141,15 @@ class BuildRunner {
     );
   }
 
-  /// Builds the `dart compile exe` argument list for compiling to
-  /// `<output>/server` targeting Linux.
+  /// Builds the `dart compile exe` argument list for compiling inside
+  /// [output] to `server` targeting Linux.
   List<String> buildCompileArgs() {
     return [
       'compile',
       'exe',
       target,
       '-o',
-      _joinPath(output, 'server'),
+      'server',
       '--verbosity=warning',
       '--target-os=linux',
       if (targetArch != null) '--target-arch=$targetArch',
@@ -156,9 +157,9 @@ class BuildRunner {
     ];
   }
 
-  /// Synchronizes `sarus.env`, cleans and prepares [output], compiles or copies
-  /// sources depending on [precompiled], and emits `Dockerfile` and
-  /// `.dockerignore` inside [output].
+  /// Synchronizes env config, prepares a production source bundle in [output],
+  /// optionally compiles `server` and removes staged sources when [precompiled]
+  /// is `true`, and emits `Dockerfile` and `.dockerignore` inside [output].
   Future<BuildResult> run() async {
     final stopwatch = Stopwatch()..start();
     final packageName = _validateAndReadPackageName();
@@ -171,18 +172,25 @@ class BuildRunner {
     }
 
     await _resetOutputDirectory();
+    final outputDirPath = _resolvePath(output);
+
+    _stdout.writeln('[sarus] Preparing production bundle in $output/...');
+    final stagedFiles = await _copyProjectSources();
+    await EnvGenerator.prepareProductionBuild(outputDirPath);
 
     String? binaryPath;
     int? binarySizeBytes;
-    var copiedFiles = const <String>[];
 
     if (precompiled) {
       await _ensureDependencies();
+      await _writeBuildPackageConfig(packageName, outputDirPath);
+
       binaryPath = _joinPath(output, 'server');
       _stdout.writeln('[sarus] Compiling $target -> $binaryPath...');
       await _runChecked(
         _dartExecutable,
         buildCompileArgs(),
+        workingDirectory: outputDirPath,
         failurePrefix: 'Compilation failed',
       );
 
@@ -190,6 +198,8 @@ class BuildRunner {
       if (binaryFile.existsSync()) {
         binarySizeBytes = binaryFile.lengthSync();
       }
+
+      await _cleanupStagedFiles(outputDirPath);
       await File(_resolvePath(_joinPath(output, 'Dockerfile'))).writeAsString(
         buildPrecompiledDockerfile(
           port: envResult.defaultPort,
@@ -197,9 +207,6 @@ class BuildRunner {
         ),
       );
     } else {
-      _stdout.writeln('[sarus] Staging source bundle in $output/...');
-      copiedFiles = await _copyProjectSources();
-      await EnvGenerator.prepareProductionBuild(_resolvePath(output));
       await File(_resolvePath(_joinPath(output, 'Dockerfile'))).writeAsString(
         buildSourceDockerfile(
           target: target,
@@ -233,7 +240,7 @@ class BuildRunner {
       binaryPath: binaryPath,
       binarySizeBytes: binarySizeBytes,
       generatedEnvFiles: envResult.changedFiles,
-      copiedFiles: copiedFiles,
+      copiedFiles: precompiled ? const [] : stagedFiles,
     );
   }
 
@@ -290,8 +297,7 @@ class BuildRunner {
   }
 
   Future<void> _ensureDependencies() async {
-    final packageConfig = File(_resolvePath('.dart_tool/package_config.json'));
-    if (packageConfig.existsSync()) {
+    if (_findPackageConfigFile() != null) {
       return;
     }
 
@@ -300,6 +306,93 @@ class BuildRunner {
       'pub',
       'get',
     ], failurePrefix: 'Failed to resolve dependencies');
+  }
+
+  File? _findPackageConfigFile() {
+    final localConfig = File(_resolvePath('.dart_tool/package_config.json'));
+    if (localConfig.existsSync()) {
+      return localConfig;
+    }
+
+    final pubspecFile = File(_resolvePath('pubspec.yaml'));
+    final parsed = loadYaml(pubspecFile.readAsStringSync());
+    if (parsed is YamlMap && parsed['resolution'] == 'workspace') {
+      var current = Directory(_resolveCanonicalPath(workingDirectory));
+      while (true) {
+        final parent = current.parent;
+        if (parent.path == current.path) {
+          break;
+        }
+        current = parent;
+        final candidate = File(
+          '${current.path}/.dart_tool/package_config.json',
+        );
+        if (candidate.existsSync()) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> _writeBuildPackageConfig(
+    String packageName,
+    String outputDirPath,
+  ) async {
+    final sourceFile = _findPackageConfigFile();
+    if (sourceFile == null) {
+      return;
+    }
+
+    final rawContent = sourceFile.readAsStringSync().trim();
+    if (rawContent.isEmpty) {
+      return;
+    }
+
+    final decoded = jsonDecode(rawContent);
+    if (decoded is! Map<String, dynamic>) {
+      return;
+    }
+
+    final sourceUri = sourceFile.absolute.uri;
+    final outputUri = Directory(outputDirPath).absolute.uri.normalizePath();
+    final packages = decoded['packages'];
+    if (packages is List) {
+      final rewritten = <Map<String, dynamic>>[];
+      for (final item in packages) {
+        if (item is! Map<String, dynamic>) {
+          continue;
+        }
+        final updated = Map<String, dynamic>.from(item);
+        if (updated['name'] == packageName) {
+          updated['rootUri'] = outputUri.toString();
+        } else if (updated['rootUri'] is String) {
+          final rawUri = Uri.parse(updated['rootUri'] as String);
+          if (!rawUri.hasScheme) {
+            updated['rootUri'] = sourceUri
+                .resolveUri(rawUri)
+                .normalizePath()
+                .toString();
+          }
+        }
+        rewritten.add(updated);
+      }
+      decoded['packages'] = rewritten;
+    }
+
+    final destFile = File('$outputDirPath/.dart_tool/package_config.json');
+    await destFile.parent.create(recursive: true);
+    await destFile.writeAsString(jsonEncode(decoded));
+  }
+
+  Future<void> _cleanupStagedFiles(String outputDirPath) async {
+    final outputDir = Directory(outputDirPath);
+    for (final entity in outputDir.listSync(followLinks: false)) {
+      if (_basename(entity.path) == 'server') {
+        continue;
+      }
+      await entity.delete(recursive: true);
+    }
   }
 
   Future<List<String>> _copyProjectSources() async {
@@ -377,11 +470,12 @@ class BuildRunner {
     String executable,
     List<String> arguments, {
     required String failurePrefix,
+    String? workingDirectory,
   }) async {
     final result = await _processRunner(
       executable,
       arguments,
-      workingDirectory: workingDirectory,
+      workingDirectory: workingDirectory ?? this.workingDirectory,
     );
 
     final out = '${result.stdout}'.trim();

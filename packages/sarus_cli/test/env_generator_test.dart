@@ -165,6 +165,8 @@ env:
       await File('${tempDir.path}/bin/server.dart').create(recursive: true);
       await File('${tempDir.path}/.dart_tool/package_config.json')
           .create(recursive: true);
+      await File('${tempDir.path}/.dart_tool/package_config.json')
+          .writeAsString('{"configVersion":2,"packages":[]}');
 
       final stdoutBuffer = StringBuffer();
       final buildRunner = BuildRunner(

@@ -51,7 +51,9 @@ sdks:
     final pkgConfig = File('${dir.path}/.dart_tool/package_config.json');
     await pkgConfig.parent.create(recursive: true);
     await pkgConfig.writeAsString(
-      '{"configVersion":2,"packages":[],"generated":"2026-01-01T00:00:00Z"}',
+      '{"configVersion":2,"packages":['
+      '{"name":"sample_api","rootUri":"../","packageUri":"lib/","languageVersion":"3.14"}'
+      '],"generated":"2026-01-01T00:00:00Z"}',
     );
   }
 }
@@ -200,7 +202,7 @@ env:
         'exe',
         'bin/api.dart',
         '-o',
-        'dist/server',
+        'server',
         '--verbosity=warning',
         '--target-os=linux',
         '--target-arch=x64',
@@ -231,7 +233,7 @@ env:
         processRunner: (executable, args, {workingDirectory, environment}) {
           invocations.add('$executable ${args.join(' ')}');
           if (args.length >= 2 && args[0] == 'compile' && args[1] == 'exe') {
-            File('$workingDirectory/build/server')
+            File('$workingDirectory/server')
                 .writeAsBytesSync(List<int>.filled(2048, 0));
           }
           return Future.syncValue(ProcessResult(0, 0, '', ''));
@@ -239,7 +241,7 @@ env:
       ).run();
 
       const expectedCompile =
-          'dart compile exe bin/server.dart -o build/server '
+          'dart compile exe bin/server.dart -o server '
           '--verbosity=warning --target-os=linux --target-arch=arm64 '
           '-DSARUS_PRODUCTION=true';
       expect(invocations, ['dart pub get', expectedCompile]);
@@ -253,6 +255,9 @@ env:
       expect(staleFile.existsSync(), isFalse);
       expect(File('${tempDir.path}/build/server').existsSync(), isTrue);
       expect(File('${tempDir.path}/build/Dockerfile').existsSync(), isTrue);
+      expect(Directory('${tempDir.path}/build/bin').existsSync(), isFalse);
+      expect(Directory('${tempDir.path}/build/lib').existsSync(), isFalse);
+      expect(File('${tempDir.path}/build/pubspec.yaml').existsSync(), isFalse);
       expect(
         File('${tempDir.path}/build/Dockerfile').readAsStringSync(),
         contains('COPY --chown=sarus:sarus server /app/server'),
@@ -402,6 +407,13 @@ env:
 
       expect(File('${tempDir.path}/build/Dockerfile').existsSync(), isTrue);
       expect(File('${tempDir.path}/build/.dockerignore').existsSync(), isTrue);
+      expect(Directory('${tempDir.path}/build/bin').existsSync(), isFalse);
+      expect(Directory('${tempDir.path}/build/lib').existsSync(), isFalse);
+      expect(
+        Directory('${tempDir.path}/build/.dart_tool').existsSync(),
+        isFalse,
+      );
+      expect(File('${tempDir.path}/build/pubspec.yaml').existsSync(), isFalse);
     }, timeout: const Timeout(Duration(minutes: 2)));
   });
 }
