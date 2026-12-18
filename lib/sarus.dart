@@ -13,6 +13,7 @@
 /// @docImport 'src/realtime/realtime.dart';
 /// @docImport 'src/routing/routing.dart';
 /// @docImport 'src/static/static.dart';
+/// @docImport 'src/testing/testing.dart';
 library;
 
 export 'src/config/config.dart';
@@ -22,3 +23,4 @@ export 'src/logging/logging.dart';
 export 'src/realtime/realtime.dart';
 export 'src/routing/routing.dart';
 export 'src/static/static.dart';
+export 'src/testing/testing.dart';

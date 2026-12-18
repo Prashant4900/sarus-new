@@ -64,7 +64,69 @@ void main() {
     });
   });
 
-  group('example App', () {
+  group('example App (in-memory)', () {
+    test(
+      'handles routes, auth middleware, CORS, and errors via SarusTestClient',
+      () async {
+        final app = App(
+          config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})),
+        );
+        final client = SarusTestClient(app);
+
+        final rootRes = await client.get('/');
+        expect(app.isRunning, isFalse);
+        expect(rootRes.statusCode, HttpStatus.ok);
+        expect(rootRes.headers['access-control-allow-origin'], '*');
+        expect(await rootRes.readAsJson(), {
+          'message': 'Hello from Sarus!',
+          'env': 'test',
+        });
+
+        final healthRes = await client.get('/health');
+        expect(healthRes.statusCode, HttpStatus.ok);
+        expect(await healthRes.readAsJson(), {'status': 'ok'});
+
+        final loginRes = await client.post(
+          '/auth/login',
+          json: {'email': 'dev@sarus.dev'},
+        );
+        expect(loginRes.statusCode, HttpStatus.ok);
+        expect(await loginRes.readAsJson(), {
+          'token': 'dev-token',
+          'email': 'dev@sarus.dev',
+        });
+
+        final unauthRes = await client.get('/auth/me');
+        expect(unauthRes.statusCode, HttpStatus.unauthorized);
+        expect(await unauthRes.readAsJson(), {
+          'error': 'Missing or invalid bearer token.',
+        });
+
+        final meRes = await client.get(
+          '/auth/me',
+          headers: {HttpHeaders.authorizationHeader: 'Bearer dev-token'},
+        );
+        expect(meRes.statusCode, HttpStatus.ok);
+        expect(await meRes.readAsJson(), {'user': 'demo-user'});
+
+        final meDeleteRes = await client.delete(
+          '/auth/me',
+          headers: {HttpHeaders.authorizationHeader: 'Bearer dev-token'},
+        );
+        expect(meDeleteRes.statusCode, HttpStatus.methodNotAllowed);
+
+        final optionsRes = await client.options('/');
+        expect(optionsRes.statusCode, HttpStatus.noContent);
+        expect(optionsRes.headers['access-control-allow-origin'], '*');
+
+        final missingRes = await client.get('/missing');
+        expect(missingRes.statusCode, HttpStatus.notFound);
+        expect(await missingRes.readAsJson(), {'error': 'Not Found'});
+      },
+    );
+  });
+
+  group('example App (HTTP)', () {
     test(
       'serves root, auth router/controller/endpoint, CORS, and errors',
       () async {

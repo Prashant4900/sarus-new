@@ -455,6 +455,30 @@ class Response {
     return (encoding ?? _encoding).decode(bytes);
   }
 
+  /// Decodes the response body as JSON using [encoding].
+  ///
+  /// Throws a [FormatException] when the body is empty or invalid JSON.
+  Future<Object?> readAsJson({Encoding? encoding}) async {
+    return jsonDecode(await readAsString(encoding: encoding));
+  }
+
+  /// Returns a copy of this response with no message body while preserving
+  /// headers, [contentType], and known [contentLength] (used for `HEAD`
+  /// responses).
+  Response withoutBody() {
+    final knownLength = _encodedBytes()?.length ?? contentLength;
+    return Response._raw(
+      statusCode: statusCode,
+      headers: headersAll,
+      upgrade: _upgrade,
+      encoding: _encoding,
+      contentType: contentType,
+      cookies: cookies,
+      bufferOutput: bufferOutput,
+      contentLength: knownLength,
+    );
+  }
+
   /// Returns a copy of this response with overridden fields.
   ///
   /// Keys in [headers] merge case-insensitively: passing `null` removes an

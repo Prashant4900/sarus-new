@@ -163,7 +163,7 @@ class BodyLimitMiddleware extends SarusMiddleware {
 
   @override
   FutureOr<Response> handle(Request request, NextHandler next) {
-    final contentLength = request.raw.contentLength;
+    final contentLength = request.contentLength;
     if (contentLength > maxBytes) {
       throw PayloadTooLargeException(
         'Request body exceeds maximum size of $maxBytes bytes.',

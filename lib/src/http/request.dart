@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' hide HttpException;
+import 'dart:io' as io show HttpException;
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
@@ -8,20 +9,133 @@ import 'package:http_parser/http_parser.dart';
 import 'package:sarus/src/http/form_data.dart';
 import 'package:sarus/src/http/http_exception.dart';
 
+const Object _unset = Object();
 final _whitespace = RegExp(r'\s+');
 
-/// Wrapper around `dart:io`'s [HttpRequest] providing route params, query
-/// helpers, size-limited & race-safe cached body decoding, form/multipart
-/// parsing, cookies, auth header helpers, and typed request-scoped locals.
+/// Wrapper around an incoming HTTP request (either `dart:io`'s [HttpRequest] or
+/// an in-memory [Request.test]) providing route params, query helpers,
+/// size-limited & race-safe cached body decoding, form/multipart parsing,
+/// cookies, auth header helpers, and typed request-scoped locals.
 class Request {
   /// Creates a [Request] wrapping [raw] with matched route [params], optional
   /// [locals], and optional [maxBodyBytes] limit (`null` disables the cap).
   new(
-    this.raw, {
+    HttpRequest raw, {
+    Map<String, String> params = const {},
+    List<String>? remaining,
+    Map<Type, Object>? locals,
+    int? maxBodyBytes = defaultMaxBodyBytes,
+    Uri? uriOverride,
+    String? methodOverride,
+    Map<String, List<String>>? headersOverride,
+    Uint8List? preloadedBytes,
+  }) : this._(
+         raw,
+         params: params,
+         remaining: remaining,
+         locals: locals,
+         maxBodyBytes: maxBodyBytes,
+         hasExplicitMaxBodyBytes: maxBodyBytes != defaultMaxBodyBytes,
+         uriOverride: uriOverride,
+         methodOverride: methodOverride,
+         headersOverride: headersOverride,
+         preloadedBytes: preloadedBytes,
+       );
+
+  /// Creates an in-memory [Request] for testing handlers, controllers,
+  /// endpoints, and middlewares without opening a TCP socket.
+  ///
+  /// Supply [path] (including optional query parameters such as `'/users?a=1'`)
+  /// or [uri], plus optional [method], [headers], [body] (`String` or
+  /// `List<int>`), [json] (automatically JSON-encoded with
+  /// `application/json; charset=utf-8` unless `Content-Type` is provided),
+  /// [params], [remaining], [locals], and [maxBodyBytes].
+  factory test({
+    String method = 'GET',
+    String path = '/',
+    Uri? uri,
+    Map<String, Object>? headers,
+    Object? body,
+    Object? json,
+    Map<String, String> params = const {},
+    List<String>? remaining,
+    Map<Type, Object>? locals,
+    Object? maxBodyBytes = _unset,
+  }) {
+    if (body != null && json != null) {
+      throw ArgumentError('Pass either body or json, not both.');
+    }
+
+    final normalizedMethod = method.trim().toUpperCase();
+    if (normalizedMethod.isEmpty) {
+      throw ArgumentError.value(method, 'method', 'Method cannot be empty.');
+    }
+
+    final resolvedUri = uri ?? parseTestUri(path);
+    final normalizedHeaders = CaseInsensitiveMap<List<String>>();
+    headers?.forEach((key, value) {
+      normalizedHeaders[key] = _coerceHeaderValues(value);
+    });
+
+    final Uint8List preloadedBytes;
+    if (json != null) {
+      preloadedBytes = Uint8List.fromList(utf8.encode(jsonEncode(json)));
+      if (!normalizedHeaders.containsKey(HttpHeaders.contentTypeHeader)) {
+        normalizedHeaders[HttpHeaders.contentTypeHeader] = List.unmodifiable([
+          ContentType.json.toString(),
+        ]);
+      }
+    } else if (body == null) {
+      preloadedBytes = Uint8List(0);
+    } else if (body is Uint8List) {
+      preloadedBytes = body;
+    } else if (body is List<int>) {
+      preloadedBytes = Uint8List.fromList(body);
+    } else if (body is String) {
+      preloadedBytes = Uint8List.fromList(utf8.encode(body));
+    } else {
+      throw ArgumentError.value(
+        body,
+        'body',
+        'Expected String, List<int>, or null. Pass json for JSON payloads.',
+      );
+    }
+
+    final hasCustomLimit = !identical(maxBodyBytes, _unset);
+    final int? resolvedMaxBodyBytes;
+    if (!hasCustomLimit) {
+      resolvedMaxBodyBytes = defaultMaxBodyBytes;
+    } else if (maxBodyBytes is int?) {
+      resolvedMaxBodyBytes = maxBodyBytes;
+    } else {
+      throw ArgumentError.value(
+        maxBodyBytes,
+        'maxBodyBytes',
+        'Expected int or null.',
+      );
+    }
+
+    return Request._(
+      null,
+      params: params,
+      remaining: remaining,
+      locals: locals,
+      maxBodyBytes: resolvedMaxBodyBytes,
+      hasExplicitMaxBodyBytes: hasCustomLimit,
+      uriOverride: resolvedUri,
+      methodOverride: normalizedMethod,
+      headersOverride: UnmodifiableMapView(normalizedHeaders),
+      preloadedBytes: preloadedBytes,
+    );
+  }
+
+  new _(
+    this._raw, {
     Map<String, String> params = const {},
     List<String>? remaining,
     Map<Type, Object>? locals,
     this.maxBodyBytes = defaultMaxBodyBytes,
+    this.hasExplicitMaxBodyBytes = false,
     this._uriOverride,
     this._methodOverride,
     this._headersOverride,
@@ -30,11 +144,48 @@ class Request {
        _remaining = remaining == null ? null : List.unmodifiable(remaining),
        _locals = locals ?? {};
 
+  /// Parses a relative path or full URL string for [Request.test].
+  static Uri parseTestUri(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) {
+      return Uri(path: '/');
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Uri.parse(trimmed);
+    }
+    return Uri.parse(trimmed.startsWith('/') ? trimmed : '/$trimmed');
+  }
+
+  static List<String> _coerceHeaderValues(Object value) {
+    if (value is Iterable<String>) {
+      return List.unmodifiable(value);
+    }
+    if (value is Iterable<Object?>) {
+      return List.unmodifiable(value.map((item) => '$item'));
+    }
+    return List.unmodifiable(['$value']);
+  }
+
   /// Default maximum request body size (`10 MB`).
   static const int defaultMaxBodyBytes = 10 * 1024 * 1024;
 
-  /// Underlying `dart:io` [HttpRequest].
-  final HttpRequest raw;
+  final HttpRequest? _raw;
+
+  /// Underlying `dart:io` [HttpRequest], or throws [StateError] when running on
+  /// an in-memory [Request.test].
+  HttpRequest get raw {
+    final request = _raw;
+    if (request == null) {
+      throw StateError(
+        'No underlying HttpRequest for an in-memory Request.test instance.',
+      );
+    }
+    return request;
+  }
+
+  /// Underlying `dart:io` [HttpRequest], or `null` for an in-memory
+  /// [Request.test].
+  HttpRequest? get rawOrNull => _raw;
 
   /// Path parameters matched by the router (for example, `{'id': '42'}`).
   final Map<String, String> params;
@@ -42,6 +193,9 @@ class Request {
   /// Maximum allowed body size in bytes when reading via [bytes], [text],
   /// [json], or [formData], or `null` for unlimited.
   final int? maxBodyBytes;
+
+  /// Whether [maxBodyBytes] was explicitly customized on this request.
+  final bool hasExplicitMaxBodyBytes;
 
   final List<String>? _remaining;
   final Map<Type, Object> _locals;
@@ -60,6 +214,7 @@ class Request {
   Completer<Uint8List>? _bytesCompleter;
   HttpConnectionInfo? _cachedConnectionInfo;
   bool _connectionInfoResolved = false;
+  HttpHeaders? _inMemoryHeaders;
 
   /// HTTP method in uppercase (for example, `'GET'`).
   String get method => (_methodOverride ?? raw.method).toUpperCase();
@@ -67,8 +222,37 @@ class Request {
   /// Request URI.
   Uri get uri => _uriOverride ?? raw.uri;
 
-  /// Underlying `dart:io` HTTP headers.
-  HttpHeaders get headers => raw.headers;
+  /// Declared `Content-Length` in bytes (or buffered length for
+  /// [Request.test]), or `-1` when unknown.
+  int get contentLength {
+    final lengthHeader = header(HttpHeaders.contentLengthHeader);
+    if (lengthHeader != null) {
+      final parsed = int.tryParse(lengthHeader.trim());
+      if (parsed != null && parsed >= 0) {
+        return parsed;
+      }
+    }
+    final preloaded = _preloadedBytes;
+    if (preloaded != null) {
+      return preloaded.length;
+    }
+    return _raw?.contentLength ?? -1;
+  }
+
+  /// Read-only HTTP headers view (backed by `raw.headers` for live
+  /// [HttpRequest] instances, or by an in-memory [HttpHeaders] adapter for
+  /// [Request.test] and overridden headers).
+  HttpHeaders get headers {
+    final override = _headersOverride;
+    final rawRequest = _raw;
+    if (override == null && rawRequest != null) {
+      return rawRequest.headers;
+    }
+    return _inMemoryHeaders ??= _TestHttpHeaders(
+      override ?? const {},
+      contentLength,
+    );
+  }
 
   /// Case-insensitive multi-value view of incoming request headers.
   Map<String, List<String>> get headersAll {
@@ -122,11 +306,12 @@ class Request {
     return Map.unmodifiable(parsed);
   }
 
-  /// Lazily resolved connection info from the underlying socket.
+  /// Lazily resolved connection info from the underlying socket (`null` for
+  /// in-memory [Request.test] instances).
   HttpConnectionInfo? get connectionInfo {
     if (!_connectionInfoResolved) {
       _connectionInfoResolved = true;
-      _cachedConnectionInfo = raw.connectionInfo;
+      _cachedConnectionInfo = _raw?.connectionInfo;
     }
     return _cachedConnectionInfo;
   }
@@ -291,10 +476,11 @@ class Request {
   }
 
   Future<void> _readBytesInto(Completer<Uint8List> completer) async {
+    final rawRequest = raw;
     try {
       final limit = maxBodyBytes;
-      final contentLength = raw.contentLength;
-      if (limit != null && contentLength > limit) {
+      final declaredLength = rawRequest.contentLength;
+      if (limit != null && declaredLength > limit) {
         throw PayloadTooLargeException(
           'Request body exceeds maximum size of $limit bytes.',
         );
@@ -302,7 +488,7 @@ class Request {
 
       final builder = BytesBuilder(copy: false);
       var total = 0;
-      await for (final chunk in raw) {
+      await for (final chunk in rawRequest) {
         total += chunk.length;
         if (limit != null && total > limit) {
           throw PayloadTooLargeException(
@@ -402,15 +588,31 @@ class Request {
     Uri? uri,
     String? method,
     Map<String, List<String>>? headers,
-    int? maxBodyBytes,
+    Object? maxBodyBytes = _unset,
     Uint8List? bodyBytes,
   }) {
-    return Request(
-        raw,
+    final nextHasExplicitLimit = !identical(maxBodyBytes, _unset);
+    final int? resolvedMaxBodyBytes;
+    if (!nextHasExplicitLimit) {
+      resolvedMaxBodyBytes = this.maxBodyBytes;
+    } else if (maxBodyBytes is int?) {
+      resolvedMaxBodyBytes = maxBodyBytes;
+    } else {
+      throw ArgumentError.value(
+        maxBodyBytes,
+        'maxBodyBytes',
+        'Expected int or null.',
+      );
+    }
+
+    return Request._(
+        _raw,
         params: params ?? this.params,
         remaining: remaining ?? _remaining,
         locals: _locals,
-        maxBodyBytes: maxBodyBytes ?? this.maxBodyBytes,
+        maxBodyBytes: resolvedMaxBodyBytes,
+        hasExplicitMaxBodyBytes:
+            hasExplicitMaxBodyBytes || nextHasExplicitLimit,
         uriOverride: uri ?? _uriOverride,
         methodOverride: method ?? _methodOverride,
         headersOverride: headers ?? _headersOverride,
@@ -419,5 +621,180 @@ class Request {
       .._bytesCompleter = bodyBytes == null ? _bytesCompleter : null
       .._cachedConnectionInfo = _cachedConnectionInfo
       .._connectionInfoResolved = _connectionInfoResolved;
+  }
+}
+
+final class _TestHttpHeaders implements HttpHeaders {
+  new(Map<String, List<String>> entries, this._fallbackContentLength)
+    : _headers = CaseInsensitiveMap.from(entries);
+
+  final Map<String, List<String>> _headers;
+  final int _fallbackContentLength;
+
+  @override
+  List<String>? operator [](String name) => _headers[name];
+
+  @override
+  String? value(String name) {
+    final values = _headers[name];
+    if (values == null || values.isEmpty) {
+      return null;
+    }
+    if (values.length > 1) {
+      throw io.HttpException('More than one value for header $name');
+    }
+    return values.first;
+  }
+
+  @override
+  void forEach(void Function(String name, List<String> values) action) {
+    _headers.forEach(action);
+  }
+
+  @override
+  ContentType? get contentType {
+    final raw = value(HttpHeaders.contentTypeHeader);
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+    try {
+      return ContentType.parse(raw);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  set contentType(ContentType? value) => _readOnly();
+
+  @override
+  int get contentLength {
+    final raw = value(HttpHeaders.contentLengthHeader);
+    if (raw != null) {
+      final parsed = int.tryParse(raw.trim());
+      if (parsed != null && parsed >= 0) {
+        return parsed;
+      }
+    }
+    return _fallbackContentLength;
+  }
+
+  @override
+  set contentLength(int value) => _readOnly();
+
+  @override
+  DateTime? get date => _parseDate(HttpHeaders.dateHeader);
+
+  @override
+  set date(DateTime? value) => _readOnly();
+
+  @override
+  DateTime? get expires => _parseDate(HttpHeaders.expiresHeader);
+
+  @override
+  set expires(DateTime? value) => _readOnly();
+
+  @override
+  DateTime? get ifModifiedSince =>
+      _parseDate(HttpHeaders.ifModifiedSinceHeader);
+
+  @override
+  set ifModifiedSince(DateTime? value) => _readOnly();
+
+  @override
+  String? get host {
+    final raw = value(HttpHeaders.hostHeader)?.trim();
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    if (raw.startsWith('[')) {
+      final end = raw.indexOf(']');
+      return end == -1 ? raw : raw.substring(1, end);
+    }
+    final colon = raw.indexOf(':');
+    return colon == -1 ? raw : raw.substring(0, colon);
+  }
+
+  @override
+  set host(String? value) => _readOnly();
+
+  @override
+  int? get port {
+    final raw = value(HttpHeaders.hostHeader)?.trim();
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    final colon = raw.startsWith('[')
+        ? raw.indexOf(':', raw.indexOf(']') + 1)
+        : raw.indexOf(':');
+    if (colon == -1) {
+      return null;
+    }
+    return int.tryParse(raw.substring(colon + 1));
+  }
+
+  @override
+  set port(int? value) => _readOnly();
+
+  @override
+  bool get persistentConnection {
+    final raw = _headers[HttpHeaders.connectionHeader];
+    if (raw == null) {
+      return true;
+    }
+    return !raw.any(
+      (entry) => entry.toLowerCase().split(',').any((t) => t.trim() == 'close'),
+    );
+  }
+
+  @override
+  set persistentConnection(bool value) => _readOnly();
+
+  @override
+  bool get chunkedTransferEncoding {
+    final raw = _headers[HttpHeaders.transferEncodingHeader];
+    if (raw == null) {
+      return false;
+    }
+    return raw.any((entry) => entry.toLowerCase().contains('chunked'));
+  }
+
+  @override
+  set chunkedTransferEncoding(bool value) => _readOnly();
+
+  @override
+  void add(String name, Object value, {bool preserveHeaderCase = false}) =>
+      _readOnly();
+
+  @override
+  void clear() => _readOnly();
+
+  @override
+  void noFolding(String name) => _readOnly();
+
+  @override
+  void remove(String name, Object value) => _readOnly();
+
+  @override
+  void removeAll(String name) => _readOnly();
+
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) =>
+      _readOnly();
+
+  DateTime? _parseDate(String headerName) {
+    final raw = value(headerName);
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+    try {
+      return parseHttpDate(raw.trim());
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static Never _readOnly() {
+    throw UnsupportedError('HTTP request headers are immutable.');
   }
 }

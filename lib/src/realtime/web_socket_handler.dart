@@ -83,8 +83,20 @@ RouteHandler webSocketHandler(
 }
 
 bool _isValidWebSocketHandshake(Request request) {
-  if (!WebSocketTransformer.isUpgradeRequest(request.raw)) {
-    return false;
+  final raw = request.rawOrNull;
+  if (raw != null) {
+    if (!WebSocketTransformer.isUpgradeRequest(raw)) {
+      return false;
+    }
+  } else {
+    final upgrade = request.header('upgrade')?.toLowerCase();
+    final connection = request.header('connection')?.toLowerCase() ?? '';
+    final hasUpgradeToken = connection
+        .split(',')
+        .any((token) => token.trim() == 'upgrade');
+    if (upgrade != 'websocket' || !hasUpgradeToken) {
+      return false;
+    }
   }
   final key = request.header('sec-websocket-key')?.trim();
   final version = request.header('sec-websocket-version')?.trim();

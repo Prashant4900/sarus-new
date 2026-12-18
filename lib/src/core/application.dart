@@ -20,6 +20,7 @@ import 'package:sarus/src/routing/router.dart';
 abstract class SarusApplication {
   SarusServer? _server;
   CompiledRouter? _compiledRouter;
+  Future<void>? _initFuture;
 
   /// The default address or hostname to bind when `HOST` is not set.
   Object get host => InternetAddress.anyIPv4;
@@ -102,17 +103,21 @@ abstract class SarusApplication {
     return const InternalServerErrorException().toResponse();
   }
 
-  /// Handles an incoming raw [HttpRequest].
+  /// Processes a [Request] through the compiled router, middleware pipeline,
+  /// [cors], [HttpException] mapping, and [onError], returning the resulting
+  /// [Response] directly without requiring a network socket.
   ///
-  /// Applies [cors] to the resulting [Response], logs request activity when
-  /// [logRequests] is `true`, responds to `OPTIONS` preflight requests when no
-  /// explicit `OPTIONS` route matches, runs matched route/middleware pipelines,
-  /// converts [HttpException]s into JSON error responses, delegates unhandled
-  /// errors to [onError], and provides built-in `GET /health` and `404`
-  /// fallback.
-  Future<void> handleRequest(HttpRequest rawRequest) async {
+  /// Lazily runs [setup] and compiles routes on first call if [start] has not
+  /// been invoked yet. For `HEAD` requests returning a non-upgraded response,
+  /// strips the response body while preserving headers and known
+  /// `contentLength`.
+  Future<Response> handle(Request request) async {
+    await _ensureInitialized();
+    final effectiveRequest = request.hasExplicitMaxBodyBytes
+        ? request
+        : request.copyWith(maxBodyBytes: maxBodyBytes);
     final corsConfig = cors;
-    final request = Request(rawRequest, maxBodyBytes: maxBodyBytes);
+
     Future<Response> dispatch(Request req) async {
       Response response;
       try {
@@ -163,10 +168,24 @@ abstract class SarusApplication {
     }
 
     final pipeline = logRequests
-        ? LoggingMiddleware(logger: logger).handle(request, dispatch)
-        : dispatch(request);
+        ? LoggingMiddleware(logger: logger).handle(effectiveRequest, dispatch)
+        : dispatch(effectiveRequest);
 
     final response = await pipeline;
+    if (effectiveRequest.method == 'HEAD' && !response.isUpgraded) {
+      return response.withoutBody();
+    }
+    return response;
+  }
+
+  /// Handles an incoming raw [HttpRequest].
+  ///
+  /// Delegates request execution to [handle] and either upgrades the
+  /// connection (`101` / hijack) or writes the HTTP response via
+  /// [Response.writeTo].
+  Future<void> handleRequest(HttpRequest rawRequest) async {
+    final request = Request(rawRequest, maxBodyBytes: maxBodyBytes);
+    final response = await handle(request);
     if (response.isUpgraded) {
       await response.performUpgrade(
         rawRequest,
@@ -189,6 +208,41 @@ abstract class SarusApplication {
     );
   }
 
+  Future<void> _ensureInitialized() async {
+    if (_compiledRouter != null) {
+      return;
+    }
+    final existing = _initFuture;
+    if (existing != null) {
+      await existing;
+      return;
+    }
+
+    final init = () async {
+      await setup();
+
+      final rootRouter = SarusRouter(middlewares: middlewares);
+      routes(rootRouter);
+      controllers.forEach(rootRouter.controller);
+      routers.forEach(rootRouter.mount);
+
+      var compiled = rootRouter.compile();
+      if (!compiled.hasRoute('GET', '/health')) {
+        rootRouter.get('/health', (_) => Response.json({'status': 'ok'}));
+        compiled = rootRouter.compile();
+      }
+      _compiledRouter = compiled;
+    }();
+
+    _initFuture = init;
+    try {
+      await init;
+    } on Object {
+      _initFuture = null;
+      rethrow;
+    }
+  }
+
   /// Runs [setup], compiles the router graph, and binds the underlying
   /// [SarusServer].
   ///
@@ -199,19 +253,7 @@ abstract class SarusApplication {
       throw StateError('Application is already running on port $boundPort.');
     }
 
-    await setup();
-
-    final rootRouter = SarusRouter(middlewares: middlewares);
-    routes(rootRouter);
-    controllers.forEach(rootRouter.controller);
-    routers.forEach(rootRouter.mount);
-
-    var compiled = rootRouter.compile();
-    if (!compiled.hasRoute('GET', '/health')) {
-      rootRouter.get('/health', (_) => Response.json({'status': 'ok'}));
-      compiled = rootRouter.compile();
-    }
-    _compiledRouter = compiled;
+    await _ensureInitialized();
 
     final server = SarusServer(
       host: host ?? this.host,
@@ -231,21 +273,21 @@ abstract class SarusApplication {
     } on Object {
       _server = null;
       _compiledRouter = null;
+      _initFuture = null;
       rethrow;
     }
     return server;
   }
 
-  /// Stops the underlying [SarusServer].
+  /// Stops the underlying [SarusServer] and clears initialized router state.
   Future<void> stop({bool force = false, Duration? grace}) async {
     final server = _server;
-    if (server == null) {
-      return;
-    }
-
     _server = null;
     _compiledRouter = null;
-    await server.stop(force: force, grace: grace ?? shutdownGracePeriod);
+    _initFuture = null;
+    if (server != null) {
+      await server.stop(force: force, grace: grace ?? shutdownGracePeriod);
+    }
   }
 }
 
