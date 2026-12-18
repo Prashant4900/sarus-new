@@ -44,9 +44,10 @@ Future<String> _pollHttpGet(
 
 void main() {
   group('shouldTriggerRestart', () {
-    test('matches Dart, pubspec.yaml, and .env files outside ignored dirs', () {
+    test('matches Dart, sarus.yaml, pubspec.yaml, and .env files', () {
       expect(shouldTriggerRestart('lib/main.dart'), isTrue);
       expect(shouldTriggerRestart('bin/server.dart'), isTrue);
+      expect(shouldTriggerRestart('sarus.yaml'), isTrue);
       expect(shouldTriggerRestart('pubspec.yaml'), isTrue);
       expect(shouldTriggerRestart('.env'), isTrue);
       expect(shouldTriggerRestart('.env.staging'), isTrue);

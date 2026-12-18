@@ -94,7 +94,17 @@ void main() {
         expect(File('$outputDir/pubspec.yaml').existsSync(), isTrue);
         expect(
           File('$outputDir/pubspec.yaml').readAsStringSync(),
-          contains('sdk: ^${detectSdkVersion()}'),
+          allOf(
+            contains('sdk: ^${detectSdkVersion()}'),
+            contains('path: ..'),
+            contains('path: ../packages/sarus_lint'),
+            isNot(contains('env:')),
+          ),
+        );
+        expect(File('$outputDir/sarus.yaml').existsSync(), isTrue);
+        expect(
+          File('$outputDir/sarus.yaml').readAsStringSync(),
+          contains('variables:'),
         );
         expect(File('$outputDir/analysis_options.yaml').existsSync(), isTrue);
         expect(File('$outputDir/bin/server.dart').existsSync(), isTrue);
@@ -172,15 +182,9 @@ void main() {
 
       expect(await runner.run(['build', '--help']), 0);
       final buildUsage = runner.commands['build']!.usage;
-      expect(buildUsage, contains('--docker'));
-      expect(buildUsage, contains('--image'));
-      expect(buildUsage, contains('--target-os'));
+      expect(buildUsage, contains('--precompiled'));
       expect(buildUsage, contains('--target-arch'));
-      expect(buildUsage, contains('--analyze'));
-
-      stderrBuffer.clear();
-      expect(await runner.run(['build', '-D', 'INVALID_DEFINE']), 64);
-      expect(stderrBuffer.toString(), contains('Invalid define'));
+      expect(buildUsage, contains('--output'));
 
       stderrBuffer.clear();
       expect(await runner.run(['build', '-d', 'nonexistent_dir_xyz']), 64);
@@ -188,6 +192,13 @@ void main() {
 
       stderrBuffer.clear();
       expect(await runner.run(['build', '-d', missingEntrypointDir.path]), 64);
+      expect(stderrBuffer.toString(), contains('No "pubspec.yaml" found'));
+
+      stderrBuffer.clear();
+      expect(
+        await runner.run(['build', '-d', missingEntrypointDir.path, '-o', '.']),
+        64,
+      );
       expect(stderrBuffer.toString(), contains('No "pubspec.yaml" found'));
     });
 

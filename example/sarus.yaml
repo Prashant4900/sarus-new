@@ -1,0 +1,22 @@
+env:
+  default: development
+
+  flavors:
+    development: .env
+    staging: .env.staging
+    production: .env.prod
+
+  variables:
+    APP_ENV:
+      type: string
+      default: development
+    HOST:
+      type: string
+      default: 0.0.0.0
+    PORT:
+      type: int
+      default: 8080
+    CORS_ORIGINS:
+      type: list
+      default:
+        - "*"

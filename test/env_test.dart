@@ -80,6 +80,58 @@ export API_KEY="staging-secret"
       expect(env.get(appEnv), 'development');
     });
 
+    test('treats empty placeholder env values as unset', () async {
+      final tempDir = await Directory.systemTemp.createTemp('sarus_empty_env_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      await File('${tempDir.path}/.env.prod')
+          .writeAsString('API_KEY=from-file\n');
+
+      const optionalPort = EnvInt('OPTIONAL_PORT');
+      final fromDotEnv = SarusEnv.load(
+        [appEnv, port, optionalPort, apiKey],
+        baseDirectory: tempDir.path,
+        flavor: 'production',
+        environment: {'PORT': '', 'OPTIONAL_PORT': '', 'API_KEY': ''},
+      );
+
+      expect(fromDotEnv.get(port), 8080);
+      expect(fromDotEnv.optional(optionalPort), isNull);
+      expect(fromDotEnv.get(apiKey), 'from-file');
+
+      expect(
+        () => SarusEnv.fromMap([apiKey], {'API_KEY': ''}),
+        throwsA(
+          isA<SarusEnvException>().having(
+            (e) => e.toString(),
+            'toString',
+            contains('Missing required env "API_KEY".'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'production mode defaults to production and ignores .env files',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'sarus_prod_env_',
+        );
+        addTearDown(() => tempDir.delete(recursive: true));
+        await File('${tempDir.path}/.env.prod').writeAsString('PORT=9999\n');
+
+        final env = SarusEnv.load(
+          [appEnv, port],
+          baseDirectory: tempDir.path,
+          environment: const {},
+          isProduction: true,
+        );
+
+        expect(env.flavor, 'production');
+        expect(env.get(appEnv), 'production');
+        expect(env.get(port), 8080);
+      },
+    );
+
     test('aggregates missing/invalid errors and redacts secret values', () {
       const secretPort = EnvInt('SECRET_PORT', isSecret: true);
 

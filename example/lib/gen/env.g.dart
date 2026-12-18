@@ -1,9 +1,9 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND.
-// Source: pubspec.yaml (sarus.env)
+// Source: sarus.yaml (env)
 
 import 'package:sarus/sarus.dart';
 
-/// Generated allowlisted environment configuration from `pubspec.yaml`.
+/// Generated allowlisted environment configuration from `sarus.yaml (env)`.
 class AppEnv {
   AppEnv._(this._env);
 

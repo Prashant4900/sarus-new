@@ -5,41 +5,44 @@ import 'package:test/test.dart';
 
 void main() {
   group('EnvGenerator', () {
-    test('skips when pubspec.yaml has no sarus.env section', () async {
-      final tempDir = await Directory.systemTemp.createTemp('sarus_gen_skip_');
-      addTearDown(() => tempDir.delete(recursive: true));
+    test(
+      'skips when neither sarus.yaml nor pubspec.yaml configures env',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'sarus_gen_skip_',
+        );
+        addTearDown(() => tempDir.delete(recursive: true));
 
-      await File('${tempDir.path}/pubspec.yaml').writeAsString('''
+        await File('${tempDir.path}/pubspec.yaml').writeAsString('''
 name: plain_app
 environment:
   sdk: ^3.14.3
 ''');
 
-      final result = await EnvGenerator.generateIfConfigured(tempDir.path);
-      expect(result.configured, isFalse);
-      expect(result.changedFiles, isEmpty);
-      expect(
-        File('${tempDir.path}/${EnvGenerator.generatedDartPath}').existsSync(),
-        isFalse,
-      );
+        final result = await EnvGenerator.generateIfConfigured(tempDir.path);
+        expect(result.configured, isFalse);
+        expect(result.changedFiles, isEmpty);
+        expect(
+          File('${tempDir.path}/${EnvGenerator.generatedDartPath}')
+              .existsSync(),
+          isFalse,
+        );
 
-      final stdoutBuffer = StringBuffer();
-      final runner = SarusCommandRunner(
-        stdoutSink: stdoutBuffer,
-        stderrSink: StringBuffer(),
-      );
-      expect(await runner.run(['gen-env', '-d', tempDir.path]), 0);
-      expect(
-        stdoutBuffer.toString(),
-        contains(
-          'No "sarus.env" configuration found in '
-          '"${tempDir.path}/pubspec.yaml".',
-        ),
-      );
-      expect(stdoutBuffer.toString(), contains('sarus gen-env -d example'));
-    });
+        final stdoutBuffer = StringBuffer();
+        final runner = SarusCommandRunner(
+          stdoutSink: stdoutBuffer,
+          stderrSink: StringBuffer(),
+        );
+        expect(await runner.run(['gen-env', '-d', tempDir.path]), 0);
+        expect(
+          stdoutBuffer.toString(),
+          contains('No "${tempDir.path}/sarus.yaml" found.'),
+        );
+        expect(stdoutBuffer.toString(), contains('sarus gen-env -d example'));
+      },
+    );
 
-    test('generates env.g.dart and .env.example from sarus.env', () async {
+    test('generates env.g.dart and .env.example from sarus.yaml', () async {
       final tempDir = await Directory.systemTemp.createTemp('sarus_gen_');
       addTearDown(() => tempDir.delete(recursive: true));
 
@@ -47,34 +50,34 @@ environment:
 name: demo_app
 environment:
   sdk: ^3.14.3
-
-sarus:
-  env:
-    default: staging
-    flavors:
-      development: .env
-      staging: .env.staging
-      production: .env.prod
-    variables:
-      APP_ENV:
-        type: string
-        default: staging
-      PORT:
-        type: int
-        default: 8080
-      DEBUG:
-        type: bool
-        default: false
-      CORS_ORIGINS:
-        type: list
-        default:
-          - '*'
-      API_KEY:
-        type: string
-        required: true
-        secret: true
-      OPTIONAL_NOTE:
-        type: string
+''');
+      await File('${tempDir.path}/sarus.yaml').writeAsString('''
+env:
+  default: staging
+  flavors:
+    development: .env
+    staging: .env.staging
+    production: .env.prod
+  variables:
+    APP_ENV:
+      type: string
+      default: staging
+    PORT:
+      type: int
+      default: 8080
+    DEBUG:
+      type: bool
+      default: false
+    CORS_ORIGINS:
+      type: list
+      default:
+        - '*'
+    API_KEY:
+      type: string
+      required: true
+      secret: true
+    OPTIONAL_NOTE:
+      type: string
 ''');
 
       final stdoutBuffer = StringBuffer();
@@ -151,13 +154,13 @@ sarus:
 name: hook_app
 environment:
   sdk: ^3.14.3
-
-sarus:
-  env:
-    variables:
-      PORT:
-        type: int
-        default: 8080
+''');
+      await File('${tempDir.path}/sarus.yaml').writeAsString('''
+env:
+  variables:
+    PORT:
+      type: int
+      default: 8080
 ''');
       await File('${tempDir.path}/bin/server.dart').create(recursive: true);
       await File('${tempDir.path}/.dart_tool/package_config.json')

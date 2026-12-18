@@ -2,6 +2,18 @@ import 'dart:io';
 
 import 'package:yaml/yaml.dart';
 
+/// Name/value pair emitted as a Docker `ENV` entry from `sarus.env`.
+class DockerEnvVariable {
+  /// Creates a [DockerEnvVariable].
+  const new({required this.name, required this.value});
+
+  /// Environment variable key name.
+  final String name;
+
+  /// Default string value, or empty string when unset or secret.
+  final String value;
+}
+
 /// Result returned by [EnvGenerator.generateIfConfigured].
 class EnvGenerationResult {
   /// Creates an [EnvGenerationResult].
@@ -9,6 +21,8 @@ class EnvGenerationResult {
     required this.configured,
     this.changedFiles = const [],
     this.variableCount = 0,
+    this.defaultPort = 8080,
+    this.dockerVariables = const [],
   });
 
   /// Empty result when `pubspec.yaml` or `sarus.env` is not configured.
@@ -22,11 +36,20 @@ class EnvGenerationResult {
 
   /// Number of allowlisted environment variables in the schema.
   final int variableCount;
+
+  /// Default port resolved from `sarus.env.variables.PORT`, or `8080`.
+  final int defaultPort;
+
+  /// Docker `ENV` declarations derived from `sarus.env.variables`.
+  final List<DockerEnvVariable> dockerVariables;
 }
 
-/// Generates `lib/gen/env.g.dart` and `.env.example` from `pubspec.yaml`'s
-/// `sarus.env` configuration.
+/// Generates `lib/gen/env.g.dart` and `.env.example` from `sarus.yaml`
+/// (with fallback to `pubspec.yaml`'s `sarus.env` section).
 abstract final class EnvGenerator {
+  /// Relative path of the Sarus project configuration file.
+  static const configFilePath = 'sarus.yaml';
+
   /// Relative path of the generated Dart environment class.
   static const generatedDartPath = 'lib/gen/env.g.dart';
 
@@ -39,38 +62,22 @@ abstract final class EnvGenerator {
     'production': '.env.prod',
   };
 
-  /// Reads `sarus.env` from `$directory/pubspec.yaml` and generates files if
+  /// Reads `env` configuration from `$directory/sarus.yaml` (or falls back to
+  /// `sarus.env` in `$directory/pubspec.yaml`) and generates files if
   /// configured.
   static Future<EnvGenerationResult> generateIfConfigured(
     String directory,
   ) async {
-    final pubspecFile = File('$directory/pubspec.yaml');
-    if (!pubspecFile.existsSync()) {
+    final loaded = _loadEnvSection(directory);
+    if (loaded == null) {
       return EnvGenerationResult.skipped;
     }
 
-    final parsed = loadYaml(pubspecFile.readAsStringSync());
-    if (parsed is! YamlMap) {
-      return EnvGenerationResult.skipped;
-    }
-
-    final sarusSection = parsed['sarus'];
-    if (sarusSection is! YamlMap) {
-      return EnvGenerationResult.skipped;
-    }
-
-    final envSection = sarusSection['env'];
-    if (envSection == null) {
-      return EnvGenerationResult.skipped;
-    }
-    if (envSection is! YamlMap) {
-      throw const FormatException('Expected "sarus.env" to be a YAML map.');
-    }
-
+    final (sourceLabel, envSection) = loaded;
     final spec = _EnvSpec.fromYaml(envSection);
     final changedFiles = <String>[];
 
-    final dartContent = _renderDartFile(spec);
+    final dartContent = _renderDartFile(spec, sourceLabel: sourceLabel);
     if (await _writeIfChanged('$directory/$generatedDartPath', dartContent)) {
       changedFiles.add(generatedDartPath);
     }
@@ -80,11 +87,135 @@ abstract final class EnvGenerator {
       changedFiles.add(exampleEnvPath);
     }
 
+    final (defaultPort, dockerVariables) = _buildDockerEnv(spec);
+
     return EnvGenerationResult(
       configured: true,
       changedFiles: List.unmodifiable(changedFiles),
       variableCount: spec.variables.length,
+      defaultPort: defaultPort,
+      dockerVariables: List.unmodifiable(dockerVariables),
     );
+  }
+
+  /// Rewrites staged config inside a `--no-precompiled` [buildDirectory] for
+  /// production by removing `flavors`, setting `default: production`, and
+  /// regenerating `lib/gen/env.g.dart` and `.env.example`.
+  static Future<void> prepareProductionBuild(String buildDirectory) async {
+    final loaded = _loadEnvSection(buildDirectory);
+    if (loaded == null) {
+      return;
+    }
+
+    final (_, envSection) = loaded;
+    final prodSpec = _EnvSpec.fromYaml(envSection).toProduction();
+
+    await _writeIfChanged(
+      '$buildDirectory/$configFilePath',
+      _renderProductionConfigYaml(prodSpec),
+    );
+    await _writeIfChanged(
+      '$buildDirectory/$generatedDartPath',
+      _renderDartFile(prodSpec, sourceLabel: 'sarus.yaml (env)'),
+    );
+    await _writeIfChanged(
+      '$buildDirectory/$exampleEnvPath',
+      _renderExampleEnv(prodSpec),
+    );
+  }
+
+  static (String, YamlMap)? _loadEnvSection(String directory) {
+    final sarusFile = File('$directory/$configFilePath');
+    if (sarusFile.existsSync()) {
+      final parsed = loadYaml(sarusFile.readAsStringSync());
+      if (parsed is! YamlMap) {
+        return null;
+      }
+      final envSection = parsed['env'];
+      if (envSection == null) {
+        return null;
+      }
+      if (envSection is! YamlMap) {
+        throw const FormatException(
+          'Expected "env" in sarus.yaml to be a YAML map.',
+        );
+      }
+      return ('sarus.yaml (env)', envSection);
+    }
+
+    final pubspecFile = File('$directory/pubspec.yaml');
+    if (!pubspecFile.existsSync()) {
+      return null;
+    }
+
+    final parsed = loadYaml(pubspecFile.readAsStringSync());
+    if (parsed is! YamlMap) {
+      return null;
+    }
+
+    final sarusSection = parsed['sarus'];
+    if (sarusSection is! YamlMap) {
+      return null;
+    }
+
+    final envSection = sarusSection['env'];
+    if (envSection == null) {
+      return null;
+    }
+    if (envSection is! YamlMap) {
+      throw const FormatException('Expected "sarus.env" to be a YAML map.');
+    }
+    return ('pubspec.yaml (sarus.env)', envSection);
+  }
+
+  static (int, List<DockerEnvVariable>) _buildDockerEnv(_EnvSpec spec) {
+    var defaultPort = 8080;
+    final entries = <DockerEnvVariable>[];
+    var hasAppEnv = false;
+    var hasHost = false;
+    var hasPort = false;
+
+    for (final variable in spec.variables) {
+      if (variable.name == 'APP_ENV') {
+        hasAppEnv = true;
+        entries.add(
+          const DockerEnvVariable(name: 'APP_ENV', value: 'production'),
+        );
+        continue;
+      }
+
+      if (variable.name == 'HOST') {
+        hasHost = true;
+        final value = (!variable.isSecret && variable.hasDefault)
+            ? variable.formatExampleValue()
+            : '0.0.0.0';
+        entries.add(DockerEnvVariable(name: 'HOST', value: value));
+        continue;
+      }
+
+      if (variable.name == 'PORT') {
+        hasPort = true;
+        if (!variable.isSecret && variable.defaultValue is int) {
+          defaultPort = variable.defaultValue! as int;
+        }
+        entries.add(DockerEnvVariable(name: 'PORT', value: '$defaultPort'));
+        continue;
+      }
+
+      final value = (variable.isSecret || !variable.hasDefault)
+          ? ''
+          : variable.formatExampleValue();
+      entries.add(DockerEnvVariable(name: variable.name, value: value));
+    }
+
+    final prefix = <DockerEnvVariable>[
+      if (!hasAppEnv)
+        const DockerEnvVariable(name: 'APP_ENV', value: 'production'),
+      if (!hasHost) const DockerEnvVariable(name: 'HOST', value: '0.0.0.0'),
+      if (!hasPort) const DockerEnvVariable(name: 'PORT', value: '8080'),
+    ];
+
+    return (defaultPort, [...prefix, ...entries]);
   }
 
   static Future<bool> _writeIfChanged(String path, String content) async {
@@ -97,16 +228,16 @@ abstract final class EnvGenerator {
     return true;
   }
 
-  static String _renderDartFile(_EnvSpec spec) {
+  static String _renderDartFile(_EnvSpec spec, {required String sourceLabel}) {
     final buffer = StringBuffer()
       ..writeln('// GENERATED CODE - DO NOT MODIFY BY HAND.')
-      ..writeln('// Source: pubspec.yaml (sarus.env)')
+      ..writeln('// Source: $sourceLabel')
       ..writeln()
       ..writeln("import 'package:sarus/sarus.dart';")
       ..writeln()
       ..writeln(
         '/// Generated allowlisted environment configuration from '
-        '`pubspec.yaml`.',
+        '`$sourceLabel`.',
       )
       ..writeln('class AppEnv {')
       ..writeln('  AppEnv._(this._env);')
@@ -142,18 +273,23 @@ abstract final class EnvGenerator {
         '${_dartString(spec.defaultFlavor)};',
       )
       ..writeln()
-      ..writeln('  /// Optional flavor `.env` file mapping.')
-      ..writeln('  static const Map<String, String> flavors = {');
+      ..writeln('  /// Optional flavor `.env` file mapping.');
 
-    for (final entry in spec.flavors.entries) {
-      buffer.writeln(
-        '    ${_dartString(entry.key)}: ${_dartString(entry.value)},',
-      );
+    if (spec.flavors.isEmpty) {
+      buffer
+        ..writeln('  static const Map<String, String> flavors = {};')
+        ..writeln();
+    } else {
+      buffer.writeln('  static const Map<String, String> flavors = {');
+      for (final entry in spec.flavors.entries) {
+        buffer.writeln(
+          '    ${_dartString(entry.key)}: ${_dartString(entry.value)},',
+        );
+      }
+      buffer
+        ..writeln('  };')
+        ..writeln();
     }
-
-    buffer
-      ..writeln('  };')
-      ..writeln();
 
     for (final variable in spec.variables) {
       final fieldName = '_${variable.dartName}Field';
@@ -209,6 +345,53 @@ abstract final class EnvGenerator {
         buffer.writeln('${variable.name}=${variable.formatExampleValue()}');
       }
     }
+    return buffer.toString();
+  }
+
+  static String _renderProductionConfigYaml(_EnvSpec spec) {
+    final buffer = StringBuffer()
+      ..writeln('env:')
+      ..writeln('  default: ${spec.defaultFlavor}');
+
+    if (spec.variables.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln('  variables:');
+      for (final variable in spec.variables) {
+        buffer
+          ..writeln('    ${variable.name}:')
+          ..writeln('      type: ${variable.type}');
+        if (variable.type == 'list' && variable.separator != ',') {
+          buffer.writeln('      separator: ${_yamlScalar(variable.separator)}');
+        }
+        if (variable.hasDefault) {
+          if (variable.type == 'list') {
+            final items = variable.defaultValue! as List<String>;
+            if (items.isEmpty) {
+              buffer.writeln('      default: []');
+            } else {
+              buffer.writeln('      default:');
+              for (final item in items) {
+                buffer.writeln('        - ${_yamlScalar(item)}');
+              }
+            }
+          } else if (variable.type == 'int' || variable.type == 'bool') {
+            buffer.writeln('      default: ${variable.defaultValue}');
+          } else {
+            buffer.writeln(
+              '      default: ${_yamlScalar('${variable.defaultValue}')}',
+            );
+          }
+        }
+        if (variable.isRequired) {
+          buffer.writeln('      required: true');
+        }
+        if (variable.isSecret) {
+          buffer.writeln('      secret: true');
+        }
+      }
+    }
+
     return buffer.toString();
   }
 }
@@ -269,6 +452,30 @@ class _EnvSpec {
   final String defaultFlavor;
   final Map<String, String> flavors;
   final List<_EnvVariableSpec> variables;
+
+  _EnvSpec toProduction() {
+    final updatedVars = variables
+        .map(
+          (variable) => variable.name == 'APP_ENV'
+              ? _EnvVariableSpec(
+                  name: variable.name,
+                  dartName: variable.dartName,
+                  type: variable.type,
+                  defaultValue: 'production',
+                  hasDefault: true,
+                  isRequired: variable.isRequired,
+                  isSecret: variable.isSecret,
+                  separator: variable.separator,
+                )
+              : variable,
+        )
+        .toList();
+    return _EnvSpec(
+      defaultFlavor: 'production',
+      flavors: const {},
+      variables: updatedVars,
+    );
+  }
 }
 
 class _EnvVariableSpec {
@@ -444,4 +651,12 @@ String _dartString(String value) {
       .replaceAll('\r', r'\r')
       .replaceAll('\t', r'\t');
   return "'$escaped'";
+}
+
+String _yamlScalar(String value) {
+  final escaped = value
+      .replaceAll(r'\', r'\\')
+      .replaceAll('"', r'\"')
+      .replaceAll('\n', r'\n');
+  return '"$escaped"';
 }

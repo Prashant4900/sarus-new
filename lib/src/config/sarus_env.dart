@@ -145,13 +145,21 @@ class SarusEnv {
     Map<String, String> flavors = defaultFlavors,
     Map<String, String>? environment,
     String? baseDirectory,
+    bool? isProduction,
   }) {
     final envMap = environment ?? Platform.environment;
+    final production =
+        isProduction ?? const bool.fromEnvironment('SARUS_PRODUCTION');
+    final effectiveDefaultFlavor = production ? 'production' : defaultFlavor;
+    final effectiveFlavors = production ? const <String, String>{} : flavors;
     final resolvedFlavor =
-        flavor ?? envMap[flavorKey] ?? envMap['SARUS_ENV'] ?? defaultFlavor;
+        flavor ??
+        _nonEmpty(envMap[flavorKey]) ??
+        _nonEmpty(envMap['SARUS_ENV']) ??
+        effectiveDefaultFlavor;
 
     final dotEnvMap = <String, String>{};
-    final flavorFile = flavors[resolvedFlavor];
+    final flavorFile = effectiveFlavors[resolvedFlavor];
     if (flavorFile != null && flavorFile.isNotEmpty) {
       final root = baseDirectory ?? Directory.current.path;
       final file = File('$root/$flavorFile');
@@ -170,10 +178,13 @@ class SarusEnv {
         continue;
       }
 
-      final raw = envMap[field.name] ?? dotEnvMap[field.name];
-      if (raw == null || (raw.isEmpty && field.isRequired)) {
+      final raw =
+          _nonEmpty(envMap[field.name]) ?? _nonEmpty(dotEnvMap[field.name]);
+      if (raw == null) {
         final fallback = field.defaultValue;
-        if (fallback != null) {
+        if (production && field.name == flavorKey) {
+          values[field.name] = resolvedFlavor;
+        } else if (fallback != null) {
           values[field.name] = fallback;
         } else if (field.isRequired) {
           errors.add('Missing required env "${field.name}".');
@@ -219,6 +230,9 @@ class SarusEnv {
     'staging': '.env.staging',
     'production': '.env.prod',
   };
+
+  static String? _nonEmpty(String? value) =>
+      (value == null || value.isEmpty) ? null : value;
 
   /// Active environment flavor name (for example, `'development'`).
   final String flavor;

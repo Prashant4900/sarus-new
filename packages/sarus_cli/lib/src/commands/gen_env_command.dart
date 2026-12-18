@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:sarus_cli/src/env_generator.dart';
 
-/// Generates `lib/gen/env.g.dart` and `.env.example` from `pubspec.yaml`.
+/// Generates `lib/gen/env.g.dart` and `.env.example` from `sarus.yaml`.
 class GenEnvCommand extends Command<int> {
   /// Creates a [GenEnvCommand] writing output to [stdoutSink].
   new({required StringSink stdoutSink}) : _stdout = stdoutSink {
@@ -11,7 +11,7 @@ class GenEnvCommand extends Command<int> {
       'directory',
       abbr: 'd',
       defaultsTo: '.',
-      help: 'Project directory containing pubspec.yaml.',
+      help: 'Project directory containing sarus.yaml.',
     );
   }
 
@@ -22,7 +22,7 @@ class GenEnvCommand extends Command<int> {
 
   @override
   String get description =>
-      'Generate allowlisted env configuration from pubspec.yaml.';
+      'Generate allowlisted env configuration from sarus.yaml.';
 
   @override
   Future<int> run() async {
@@ -30,18 +30,19 @@ class GenEnvCommand extends Command<int> {
     final result = await EnvGenerator.generateIfConfigured(directory);
 
     if (!result.configured) {
-      final pubspecPath = directory == '.'
-          ? 'pubspec.yaml'
-          : '$directory/pubspec.yaml';
-      if (!File(pubspecPath).existsSync()) {
+      final configPath = directory == '.'
+          ? 'sarus.yaml'
+          : '$directory/sarus.yaml';
+      if (!File(configPath).existsSync()) {
         _stdout.writeln(
-          'No "$pubspecPath" found. '
-          'Run inside a Sarus project or pass -d <dir>.',
+          'No "$configPath" found. '
+          'Add sarus.yaml with an "env:" section or pass -d <dir> '
+          '(for example, "sarus gen-env -d example").',
         );
       } else {
         _stdout.writeln(
-          'No "sarus.env" configuration found in "$pubspecPath". '
-          'Add a "sarus: env:" section or pass -d <dir> '
+          'No "env" configuration found in "$configPath". '
+          'Add an "env:" section or pass -d <dir> '
           '(for example, "sarus gen-env -d example").',
         );
       }

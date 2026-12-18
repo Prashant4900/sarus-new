@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:sarus_cli/src/env_generator.dart';
 import 'package:sarus_cli/src/templates/docker_template.dart';
+import 'package:yaml/yaml.dart';
 
-/// Callback signature for invoking external CLI tools such as `dart` and
-/// `docker`.
+/// Callback signature for invoking external CLI tools such as `dart`.
 typedef BuildProcessRunner = Future<ProcessResult> Function(
   String executable,
   List<String> arguments, {
@@ -16,31 +16,40 @@ typedef BuildProcessRunner = Future<ProcessResult> Function(
 class BuildResult {
   /// Creates a [BuildResult].
   const new({
-    required this.outputPath,
+    required this.outputDir,
+    required this.precompiled,
     required this.elapsed,
+    this.packageName = 'app',
+    this.binaryPath,
     this.binarySizeBytes,
     this.generatedEnvFiles = const [],
-    this.generatedDockerFiles = const [],
-    this.imageTag,
+    this.copiedFiles = const [],
   });
 
-  /// Path to the compiled executable relative to the project (or absolute).
-  final String outputPath;
+  /// Output build directory prepared as a Docker build context.
+  final String outputDir;
+
+  /// Whether a Linux executable was precompiled locally into [outputDir].
+  final bool precompiled;
+
+  /// Package name read from `pubspec.yaml` (defaults to `'app'`).
+  final String packageName;
 
   /// Total duration of the build.
   final Duration elapsed;
 
-  /// Size in bytes of the compiled executable when available.
+  /// Path to the compiled executable when [precompiled] is `true`.
+  final String? binaryPath;
+
+  /// Size in bytes of the compiled executable when [precompiled] is `true`.
   final int? binarySizeBytes;
 
-  /// Env files updated by `sarus.env` synchronization before compiling.
+  /// Env files updated by `sarus.env` synchronization before building.
   final List<String> generatedEnvFiles;
 
-  /// Docker files created or updated when `docker` / `imageTag` is enabled.
-  final List<String> generatedDockerFiles;
-
-  /// Docker image tag built when `imageTag` was provided.
-  final String? imageTag;
+  /// Relative source paths copied into [outputDir] when [precompiled] is
+  /// `false`.
+  final List<String> copiedFiles;
 }
 
 /// Exception thrown when [BuildRunner] fails validation or a build step.
@@ -58,24 +67,21 @@ class BuildException implements Exception {
   String toString() => message;
 }
 
-/// Compiles a Sarus backend application into a self-contained production binary
-/// and optionally prepares or builds Docker artifacts.
+/// Prepares a self-contained Docker build bundle inside [output].
+///
+/// When [precompiled] is `true` (default), compiles a Linux server binary into
+/// `<output>/server` along with a slim runtime `Dockerfile` and `.dockerignore`.
+/// When [precompiled] is `false`, copies the project source files into
+/// `<output>/` along with a multi-stage `Dockerfile` so compilation happens
+/// during `docker build`.
 class BuildRunner {
   /// Creates a [BuildRunner] targeting [target] inside [workingDirectory].
   new({
     this.workingDirectory = '.',
     this.target = 'bin/server.dart',
-    this.output = 'build/server',
-    this.targetOs,
+    this.output = 'build',
+    this.precompiled = true,
     this.targetArch,
-    this.verbosity = 'warning',
-    this.defines = const [],
-    this.debugInfoPath,
-    this.runPubGet,
-    this.analyze = false,
-    this.docker = false,
-    this.imageTag,
-    this.force = false,
     StringSink? stdoutSink,
     StringSink? stderrSink,
     BuildProcessRunner? processRunner,
@@ -85,29 +91,19 @@ class BuildRunner {
        _processRunner = processRunner ?? _defaultProcessRunner,
        _dartExecutable = dartExecutable ?? Platform.resolvedExecutable;
 
-  /// Supported `--target-os` values for `dart compile exe`.
-  static const supportedTargetOses = {
-    'android',
-    'fuchsia',
-    'ios',
-    'linux',
-    'macos',
-    'windows',
+  /// Supported Linux `--target-arch` values when [precompiled] is `true`.
+  static const supportedTargetArchs = {'arm', 'arm64', 'riscv64', 'x64'};
+
+  static const _ignoredDirectories = {
+    '.dart_tool',
+    '.git',
+    '.idea',
+    '.vscode',
+    'build',
+    'test',
   };
 
-  /// Supported `--target-arch` values for `dart compile exe`.
-  static const supportedTargetArchs = {
-    'arm',
-    'arm64',
-    'arm64e',
-    'ia32',
-    'riscv32',
-    'riscv64',
-    'x64',
-  };
-
-  /// Supported `--verbosity` values for `dart compile exe`.
-  static const supportedVerbosities = {'error', 'warning', 'info', 'all'};
+  static const _ignoredFiles = {'.dockerignore', '.DS_Store', 'Dockerfile'};
 
   /// Project root directory containing `pubspec.yaml`.
   final String workingDirectory;
@@ -115,40 +111,15 @@ class BuildRunner {
   /// Dart server entrypoint relative to [workingDirectory].
   final String target;
 
-  /// Output path for the compiled executable.
+  /// Output directory for the Docker build bundle (defaults to `'build'`).
   final String output;
 
-  /// Optional cross-compilation target OS (`linux`, `macos`, `windows`, etc.).
-  final String? targetOs;
+  /// Whether to precompile `<output>/server` locally (`true`) or copy source
+  /// files for compilation during `docker build` (`false`).
+  final bool precompiled;
 
-  /// Optional cross-compilation target CPU architecture (`x64`, `arm64`, etc.).
+  /// Optional Linux CPU architecture (`arm`, `arm64`, `riscv64`, `x64`).
   final String? targetArch;
-
-  /// Compiler log verbosity (`error`, `warning`, `info`, `all`).
-  final String verbosity;
-
-  /// Compile-time `-Dkey=value` environment declarations passed to
-  /// `dart compile exe`.
-  final List<String> defines;
-
-  /// Optional path passed to `--save-debugging-info` (`-S`).
-  final String? debugInfoPath;
-
-  /// Controls running `dart pub get` before compiling (`null` = auto when
-  /// missing).
-  final bool? runPubGet;
-
-  /// Whether to run `dart analyze --fatal-infos` before compiling.
-  final bool analyze;
-
-  /// Whether to generate production `Dockerfile` and `.dockerignore`.
-  final bool docker;
-
-  /// Optional Docker image tag to build with `docker build -t <imageTag>`.
-  final String? imageTag;
-
-  /// Whether to overwrite existing `Dockerfile` and `.dockerignore`.
-  final bool force;
 
   final StringSink _stdout;
   final StringSink _stderr;
@@ -169,39 +140,28 @@ class BuildRunner {
     );
   }
 
-  /// Builds the `dart compile exe` argument list for the current configuration.
+  /// Builds the `dart compile exe` argument list for compiling to
+  /// `<output>/server` targeting Linux.
   List<String> buildCompileArgs() {
     return [
       'compile',
       'exe',
       target,
       '-o',
-      output,
-      '--verbosity=$verbosity',
-      if (targetOs != null) '--target-os=$targetOs',
+      _joinPath(output, 'server'),
+      '--verbosity=warning',
+      '--target-os=linux',
       if (targetArch != null) '--target-arch=$targetArch',
-      if (debugInfoPath != null) '--save-debugging-info=$debugInfoPath',
-      for (final define in defines) '-D$define',
+      '-DSARUS_PRODUCTION=true',
     ];
   }
 
-  /// Builds the `docker build` argument list for [tag].
-  List<String> buildDockerBuildArgs(String tag) {
-    final platform = _dockerPlatformFor(targetArch);
-    return [
-      'build',
-      if (platform != null) ...['--platform', platform],
-      '-t',
-      tag,
-      '.',
-    ];
-  }
-
-  /// Executes env sync, dependency resolution, compilation, and optional Docker
-  /// generation/image build.
+  /// Synchronizes `sarus.env`, cleans and prepares [output], compiles or copies
+  /// sources depending on [precompiled], and emits `Dockerfile` and
+  /// `.dockerignore` inside [output].
   Future<BuildResult> run() async {
     final stopwatch = Stopwatch()..start();
-    _validateProject();
+    final packageName = _validateAndReadPackageName();
 
     final envResult = await EnvGenerator.generateIfConfigured(workingDirectory);
     if (envResult.changedFiles.isNotEmpty) {
@@ -210,41 +170,76 @@ class BuildRunner {
       );
     }
 
-    await _ensureDependencies();
-    if (analyze) {
-      await _runAnalyze();
+    await _resetOutputDirectory();
+
+    String? binaryPath;
+    int? binarySizeBytes;
+    var copiedFiles = const <String>[];
+
+    if (precompiled) {
+      await _ensureDependencies();
+      binaryPath = _joinPath(output, 'server');
+      _stdout.writeln('[sarus] Compiling $target -> $binaryPath...');
+      await _runChecked(
+        _dartExecutable,
+        buildCompileArgs(),
+        failurePrefix: 'Compilation failed',
+      );
+
+      final binaryFile = File(_resolvePath(binaryPath));
+      if (binaryFile.existsSync()) {
+        binarySizeBytes = binaryFile.lengthSync();
+      }
+      await File(_resolvePath(_joinPath(output, 'Dockerfile'))).writeAsString(
+        buildPrecompiledDockerfile(
+          port: envResult.defaultPort,
+          envVariables: envResult.dockerVariables,
+        ),
+      );
+    } else {
+      _stdout.writeln('[sarus] Staging source bundle in $output/...');
+      copiedFiles = await _copyProjectSources();
+      await EnvGenerator.prepareProductionBuild(_resolvePath(output));
+      await File(_resolvePath(_joinPath(output, 'Dockerfile'))).writeAsString(
+        buildSourceDockerfile(
+          target: target,
+          port: envResult.defaultPort,
+          envVariables: envResult.dockerVariables,
+        ),
+      );
     }
 
-    await _compileBinary();
-
-    final generatedDockerFiles = <String>[];
-    if (docker || imageTag != null) {
-      generatedDockerFiles.addAll(await _ensureDockerFiles());
-    }
-
-    if (imageTag != null) {
-      await _buildDockerImage(imageTag!);
-    }
+    await File(_resolvePath(_joinPath(output, '.dockerignore')))
+        .writeAsString(buildDockerignore());
 
     stopwatch.stop();
-    final outputFile = File(_resolvePath(output));
-    final sizeBytes = outputFile.existsSync() ? outputFile.lengthSync() : null;
-    final sizeLabel = sizeBytes == null ? '' : ' (${_formatSize(sizeBytes)})';
     final seconds = (stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(1);
-    _stdout.writeln('[sarus] Built $output$sizeLabel in ${seconds}s.');
+    final sizeLabel = binarySizeBytes == null
+        ? ''
+        : ' (${_formatSize(binarySizeBytes)})';
+    _stdout
+      ..writeln(
+        '[sarus] Built Docker bundle in $output/$sizeLabel in ${seconds}s.',
+      )
+      ..writeln()
+      ..writeln('Next steps:')
+      ..writeln('  docker build -t $packageName $output');
 
     return BuildResult(
-      outputPath: output,
+      outputDir: output,
+      precompiled: precompiled,
+      packageName: packageName,
       elapsed: stopwatch.elapsed,
-      binarySizeBytes: sizeBytes,
+      binaryPath: binaryPath,
+      binarySizeBytes: binarySizeBytes,
       generatedEnvFiles: envResult.changedFiles,
-      generatedDockerFiles: generatedDockerFiles,
-      imageTag: imageTag,
+      copiedFiles: copiedFiles,
     );
   }
 
-  void _validateProject() {
-    if (!Directory(workingDirectory).existsSync()) {
+  String _validateAndReadPackageName() {
+    final projectDir = Directory(workingDirectory);
+    if (!projectDir.existsSync()) {
       throw BuildException(
         'Project directory "$workingDirectory" does not exist.',
         exitCode: 64,
@@ -266,12 +261,37 @@ class BuildRunner {
         exitCode: 64,
       );
     }
+
+    final outputPath = _resolveCanonicalPath(_resolvePath(output));
+    final rootPath = _resolveCanonicalPath(projectDir.path);
+    if (outputPath == rootPath || rootPath.startsWith('$outputPath/')) {
+      throw const BuildException(
+        'Output directory cannot be the project root or a parent directory.',
+        exitCode: 64,
+      );
+    }
+
+    final parsed = loadYaml(pubspecFile.readAsStringSync());
+    if (parsed is YamlMap) {
+      final name = parsed['name'];
+      if (name is String && name.trim().isNotEmpty) {
+        return name.trim();
+      }
+    }
+    return 'app';
+  }
+
+  Future<void> _resetOutputDirectory() async {
+    final outputDir = Directory(_resolvePath(output));
+    if (outputDir.existsSync()) {
+      await outputDir.delete(recursive: true);
+    }
+    await outputDir.create(recursive: true);
   }
 
   Future<void> _ensureDependencies() async {
     final packageConfig = File(_resolvePath('.dart_tool/package_config.json'));
-    final shouldRun = runPubGet ?? !packageConfig.existsSync();
-    if (!shouldRun) {
+    if (packageConfig.existsSync()) {
       return;
     }
 
@@ -282,76 +302,75 @@ class BuildRunner {
     ], failurePrefix: 'Failed to resolve dependencies');
   }
 
-  Future<void> _runAnalyze() async {
-    _stdout.writeln('[sarus] Analyzing project...');
-    await _runChecked(_dartExecutable, const [
-      'analyze',
-      '--fatal-infos',
-    ], failurePrefix: 'Static analysis failed');
-  }
+  Future<List<String>> _copyProjectSources() async {
+    final projectDir = Directory(workingDirectory);
+    final rootPath = _resolveCanonicalPath(projectDir.path);
+    final outputCanonical = _resolveCanonicalPath(_resolvePath(output));
+    final copied = <String>[];
 
-  Future<void> _compileBinary() async {
-    final outputFile = File(_resolvePath(output));
-    await outputFile.parent.create(recursive: true);
-    if (debugInfoPath != null) {
-      await File(_resolvePath(debugInfoPath!)).parent.create(recursive: true);
-    }
-
-    _stdout.writeln('[sarus] Compiling $target -> $output...');
-    await _runChecked(
-      _dartExecutable,
-      buildCompileArgs(),
-      failurePrefix: 'Compilation failed',
+    await _copyDirectory(
+      source: projectDir,
+      rootPath: rootPath,
+      outputCanonical: outputCanonical,
+      relativeDir: '',
+      copied: copied,
     );
+
+    copied.sort();
+    return copied;
   }
 
-  Future<List<String>> _ensureDockerFiles() async {
-    final written = <String>[];
-    final skipped = <String>[];
-
-    final candidates = <String, String>{
-      'Dockerfile': buildDockerfile(target: target),
-      '.dockerignore': buildDockerignore(),
-    };
-
-    for (final entry in candidates.entries) {
-      final file = File(_resolvePath(entry.key));
-      if (file.existsSync() && !force) {
-        skipped.add(entry.key);
+  Future<void> _copyDirectory({
+    required Directory source,
+    required String rootPath,
+    required String outputCanonical,
+    required String relativeDir,
+    required List<String> copied,
+  }) async {
+    final entities = source.listSync(followLinks: false);
+    for (final entity in entities) {
+      final canonical = _resolveCanonicalPath(entity.path);
+      if (canonical == outputCanonical) {
         continue;
       }
-      await file.writeAsString(entry.value);
-      written.add(entry.key);
-    }
 
-    if (written.isNotEmpty) {
-      _stdout.writeln('[sarus] Generated ${written.join(', ')}.');
-    }
-    if (skipped.isNotEmpty) {
-      _stdout.writeln(
-        '[sarus] Keeping existing ${skipped.join(', ')} '
-        '(pass --force to overwrite).',
-      );
-    }
+      final name = _basename(entity.path);
+      final relativePath = relativeDir.isEmpty ? name : '$relativeDir/$name';
 
-    return written;
+      if (entity is Directory) {
+        if (_ignoredDirectories.contains(name)) {
+          continue;
+        }
+        await Directory(_resolvePath(_joinPath(output, relativePath)))
+            .create(recursive: true);
+        await _copyDirectory(
+          source: entity,
+          rootPath: rootPath,
+          outputCanonical: outputCanonical,
+          relativeDir: relativePath,
+          copied: copied,
+        );
+      } else if (entity is File) {
+        if (_isIgnoredFile(name)) {
+          continue;
+        }
+        final destFile = File(_resolvePath(_joinPath(output, relativePath)));
+        await destFile.parent.create(recursive: true);
+        await entity.copy(destFile.path);
+        copied.add(relativePath);
+      }
+    }
   }
 
-  Future<void> _buildDockerImage(String tag) async {
-    _stdout.writeln('[sarus] Building Docker image "$tag"...');
-    try {
-      await _runChecked(
-        'docker',
-        buildDockerBuildArgs(tag),
-        failurePrefix: 'Docker build failed',
-      );
-    } on ProcessException catch (error) {
-      throw BuildException(
-        'Unable to run "docker": ${error.message}. '
-        'Ensure Docker is installed and on PATH.',
-      );
+  static bool _isIgnoredFile(String name) {
+    if (_ignoredFiles.contains(name) || name.endsWith('.iml')) {
+      return true;
     }
-    _stdout.writeln('[sarus] Built Docker image "$tag".');
+    if (name == '.env' ||
+        (name.startsWith('.env.') && name != '.env.example')) {
+      return true;
+    }
+    return false;
   }
 
   Future<void> _runChecked(
@@ -397,14 +416,31 @@ class BuildRunner {
     return '$normalizedDir/$relativeOrAbsolute';
   }
 
-  static String? _dockerPlatformFor(String? arch) {
-    return switch (arch) {
-      'x64' => 'linux/amd64',
-      'arm64' => 'linux/arm64',
-      'arm' => 'linux/arm/v7',
-      'riscv64' => 'linux/riscv64',
-      _ => null,
-    };
+  static String _resolveCanonicalPath(String path) {
+    final normalized = Directory(path).absolute.uri
+        .normalizePath()
+        .toFilePath();
+    if (normalized.length > 1 && normalized.endsWith('/')) {
+      return normalized.substring(0, normalized.length - 1);
+    }
+    return normalized;
+  }
+
+  static String _joinPath(String base, String child) {
+    final normalized = base.endsWith('/')
+        ? base.substring(0, base.length - 1)
+        : base;
+    return '$normalized/$child';
+  }
+
+  static String _basename(String path) {
+    final normalized = path.endsWith('/')
+        ? path.substring(0, path.length - 1)
+        : path;
+    final index = normalized.lastIndexOf(Platform.pathSeparator);
+    final slashIndex = normalized.lastIndexOf('/');
+    final cut = index > slashIndex ? index : slashIndex;
+    return cut == -1 ? normalized : normalized.substring(cut + 1);
   }
 
   static String _formatSize(int bytes) {

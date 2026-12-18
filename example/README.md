@@ -23,12 +23,13 @@ example/
 │   └── server_test.dart      # Config & HTTP integration tests
 ├── .env.example              # Generated sample env variables
 ├── analysis_options.yaml     # Uses package:sarus_lint/analysis_options.yaml
-└── pubspec.yaml              # Declares sarus.env flavors & variables
+├── pubspec.yaml              # Dart package dependencies
+└── sarus.yaml                # Project config (env flavors & allowlisted variables)
 ```
 
 ## Environment & Flavors
 
-Allowed variables and flavor mappings are declared in `pubspec.yaml` under `sarus.env`. Running `sarus gen-env` (or `sarus dev` / `sarus build`) generates `lib/gen/env.g.dart` and `.env.example`.
+Allowed variables and flavor mappings are declared in `sarus.yaml` under `env`. Running `sarus gen-env` (or `sarus dev` / `sarus build`) generates `lib/gen/env.g.dart` and `.env.example`.
 
 `.env` files are optional. Only declared variables are loaded, and real OS environment variables always override `.env` files:
 
@@ -64,10 +65,11 @@ Built-in and example endpoints:
 - `GET /auth/me` (Bearer `dev-token`) — `200 OK`: `{"user":"demo-user"}`
 - Any other route — `404 Not Found`: `{"error":"Not Found"}`
 
-## Build
+## Build & Docker
 
 ```sh
 dart run sarus_cli:sarus build -d example
+docker build -t example example/build
 ```
 
 ## Test & Analyze

@@ -42,35 +42,37 @@ environment:
   sdk: ^$resolvedSdk
 
 dependencies:
-  sarus: ^1.0.0
+  sarus:
+    path: ..
 
 dev_dependencies:
-  sarus_lint: ^0.0.1
+  sarus_lint:
+    path: ../packages/sarus_lint
   test: ^1.25.6
+''',
+    'sarus.yaml': '''
+env:
+  default: development
 
-sarus:
-  env:
-    default: development
+  flavors:
+    development: .env
+    staging: .env.staging
+    production: .env.prod
 
-    flavors:
-      development: .env
-      staging: .env.staging
-      production: .env.prod
-
-    variables:
-      APP_ENV:
-        type: string
-        default: development
-      HOST:
-        type: string
-        default: 0.0.0.0
-      PORT:
-        type: int
-        default: 8080
-      CORS_ORIGINS:
-        type: list
-        default:
-          - "*"
+  variables:
+    APP_ENV:
+      type: string
+      default: development
+    HOST:
+      type: string
+      default: 0.0.0.0
+    PORT:
+      type: int
+      default: 8080
+    CORS_ORIGINS:
+      type: list
+      default:
+        - "*"
 ''',
     'analysis_options.yaml': '''
 include: package:sarus_lint/analysis_options.yaml
@@ -240,15 +242,16 @@ Built-in and starter endpoints:
 
 ## Environment & Modules
 
-- Declare allowlisted variables and flavors in `pubspec.yaml` under `sarus.env` and regenerate `lib/gen/env.g.dart` with `sarus gen-env`.
+- Declare allowlisted variables and flavors in `sarus.yaml` under `env` and regenerate `lib/gen/env.g.dart` with `sarus gen-env`.
 - Scaffold feature modules under `lib/<name>/` with `sarus module <name>`.
 
 ## Build & Docker
 
 ```sh
+# Create Docker-ready build/ with precompiled Linux binary + Dockerfile:
 sarus build
-# Generate production Dockerfile & .dockerignore and build:
-sarus build --docker
+# Or copy sources into build/ to compile inside Docker:
+sarus build --no-precompiled
 ```
 
 ## Test & Analyze

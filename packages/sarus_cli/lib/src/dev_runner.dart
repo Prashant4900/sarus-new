@@ -7,9 +7,9 @@ import 'package:sarus_cli/src/env_generator.dart';
 /// Returns `true` if a file system change at [path] (or move [destination])
 /// should trigger a development server restart.
 ///
-/// Matches `.dart` files, `pubspec.yaml`, and `.env` / `.env.*` files
-/// (excluding `.env.example`) outside ignored directories such as `.dart_tool`,
-/// `.git`, `build`, `.idea`, and `.vscode`.
+/// Matches `.dart` files, `sarus.yaml`, `pubspec.yaml`, and `.env` / `.env.*`
+/// files (excluding `.env.example`) outside ignored directories such as
+/// `.dart_tool`, `.git`, `build`, `.idea`, and `.vscode`.
 bool shouldTriggerRestart(String path, {String? destination}) {
   return _isWatchedPath(path) ||
       (destination != null && _isWatchedPath(destination));
@@ -28,6 +28,7 @@ bool _isWatchedPath(String rawPath) {
   }
 
   return fileName.endsWith('.dart') ||
+      fileName == 'sarus.yaml' ||
       fileName == 'pubspec.yaml' ||
       fileName == '.env' ||
       fileName.startsWith('.env.');
