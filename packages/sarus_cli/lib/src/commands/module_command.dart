@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:path/path.dart' as p;
 import 'package:sarus_cli/src/templates/module_template.dart';
 import 'package:sarus_cli/src/templates/project_template.dart';
 
@@ -65,7 +66,7 @@ class ModuleCommand extends Command<int> {
     final includeEndpoint = argResults?.flag('endpoint') ?? false;
     final includeMiddleware = argResults?.flag('middleware') ?? false;
 
-    final moduleDir = Directory('$directory/lib/$moduleName');
+    final moduleDir = Directory(p.join(directory, 'lib', moduleName));
     if (moduleDir.existsSync() && moduleDir.listSync().isNotEmpty) {
       usageException(
         'Module directory "lib/$moduleName" already exists and is not empty.',
@@ -80,7 +81,7 @@ class ModuleCommand extends Command<int> {
     );
 
     for (final entry in files.entries) {
-      final file = File('${moduleDir.path}/${entry.key}');
+      final file = File(p.join(moduleDir.path, entry.key));
       await file.parent.create(recursive: true);
       await file.writeAsString(entry.value);
     }

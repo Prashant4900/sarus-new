@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:sarus_cli/src/env_generator.dart';
 import 'package:sarus_cli/src/templates/docker_template.dart';
 import 'package:yaml/yaml.dart';
@@ -185,7 +186,7 @@ class BuildRunner {
       await _ensureDependencies();
       await _writeBuildPackageConfig(packageName, outputDirPath);
 
-      binaryPath = _joinPath(output, 'server');
+      binaryPath = p.join(output, 'server');
       _stdout.writeln('[sarus] Compiling $target -> $binaryPath...');
       await _runChecked(
         _dartExecutable,
@@ -200,14 +201,14 @@ class BuildRunner {
       }
 
       await _cleanupStagedFiles(outputDirPath);
-      await File(_resolvePath(_joinPath(output, 'Dockerfile'))).writeAsString(
+      await File(_resolvePath(p.join(output, 'Dockerfile'))).writeAsString(
         buildPrecompiledDockerfile(
           port: envResult.defaultPort,
           envVariables: envResult.dockerVariables,
         ),
       );
     } else {
-      await File(_resolvePath(_joinPath(output, 'Dockerfile'))).writeAsString(
+      await File(_resolvePath(p.join(output, 'Dockerfile'))).writeAsString(
         buildSourceDockerfile(
           target: target,
           port: envResult.defaultPort,
@@ -216,7 +217,7 @@ class BuildRunner {
       );
     }
 
-    await File(_resolvePath(_joinPath(output, '.dockerignore')))
+    await File(_resolvePath(p.join(output, '.dockerignore')))
         .writeAsString(buildDockerignore());
 
     stopwatch.stop();
@@ -269,9 +270,9 @@ class BuildRunner {
       );
     }
 
-    final outputPath = _resolveCanonicalPath(_resolvePath(output));
-    final rootPath = _resolveCanonicalPath(projectDir.path);
-    if (outputPath == rootPath || rootPath.startsWith('$outputPath/')) {
+    final outputPath = p.normalize(p.absolute(_resolvePath(output)));
+    final rootPath = p.normalize(p.absolute(projectDir.path));
+    if (p.equals(outputPath, rootPath) || p.isWithin(outputPath, rootPath)) {
       throw const BuildException(
         'Output directory cannot be the project root or a parent directory.',
         exitCode: 64,
@@ -309,7 +310,9 @@ class BuildRunner {
   }
 
   File? _findPackageConfigFile() {
-    final localConfig = File(_resolvePath('.dart_tool/package_config.json'));
+    final localConfig = File(
+      _resolvePath(p.join('.dart_tool', 'package_config.json')),
+    );
     if (localConfig.existsSync()) {
       return localConfig;
     }
@@ -317,15 +320,15 @@ class BuildRunner {
     final pubspecFile = File(_resolvePath('pubspec.yaml'));
     final parsed = loadYaml(pubspecFile.readAsStringSync());
     if (parsed is YamlMap && parsed['resolution'] == 'workspace') {
-      var current = Directory(_resolveCanonicalPath(workingDirectory));
+      var current = Directory(p.normalize(p.absolute(workingDirectory)));
       while (true) {
         final parent = current.parent;
-        if (parent.path == current.path) {
+        if (p.equals(parent.path, current.path)) {
           break;
         }
         current = parent;
         final candidate = File(
-          '${current.path}/.dart_tool/package_config.json',
+          p.join(current.path, '.dart_tool', 'package_config.json'),
         );
         if (candidate.existsSync()) {
           return candidate;
@@ -380,7 +383,9 @@ class BuildRunner {
       decoded['packages'] = rewritten;
     }
 
-    final destFile = File('$outputDirPath/.dart_tool/package_config.json');
+    final destFile = File(
+      p.join(outputDirPath, '.dart_tool', 'package_config.json'),
+    );
     await destFile.parent.create(recursive: true);
     await destFile.writeAsString(jsonEncode(decoded));
   }
@@ -388,7 +393,7 @@ class BuildRunner {
   Future<void> _cleanupStagedFiles(String outputDirPath) async {
     final outputDir = Directory(outputDirPath);
     for (final entity in outputDir.listSync(followLinks: false)) {
-      if (_basename(entity.path) == 'server') {
+      if (p.basename(entity.path) == 'server') {
         continue;
       }
       await entity.delete(recursive: true);
@@ -397,8 +402,8 @@ class BuildRunner {
 
   Future<List<String>> _copyProjectSources() async {
     final projectDir = Directory(workingDirectory);
-    final rootPath = _resolveCanonicalPath(projectDir.path);
-    final outputCanonical = _resolveCanonicalPath(_resolvePath(output));
+    final rootPath = p.normalize(p.absolute(projectDir.path));
+    final outputCanonical = p.normalize(p.absolute(_resolvePath(output)));
     final copied = <String>[];
 
     await _copyDirectory(
@@ -422,19 +427,21 @@ class BuildRunner {
   }) async {
     final entities = source.listSync(followLinks: false);
     for (final entity in entities) {
-      final canonical = _resolveCanonicalPath(entity.path);
-      if (canonical == outputCanonical) {
+      final canonical = p.normalize(p.absolute(entity.path));
+      if (p.equals(canonical, outputCanonical)) {
         continue;
       }
 
-      final name = _basename(entity.path);
-      final relativePath = relativeDir.isEmpty ? name : '$relativeDir/$name';
+      final name = p.basename(entity.path);
+      final relativePath = relativeDir.isEmpty
+          ? name
+          : p.posix.join(relativeDir, name);
 
       if (entity is Directory) {
         if (_ignoredDirectories.contains(name)) {
           continue;
         }
-        await Directory(_resolvePath(_joinPath(output, relativePath)))
+        await Directory(_resolvePath(p.join(output, relativePath)))
             .create(recursive: true);
         await _copyDirectory(
           source: entity,
@@ -447,7 +454,7 @@ class BuildRunner {
         if (_isIgnoredFile(name)) {
           continue;
         }
-        final destFile = File(_resolvePath(_joinPath(output, relativePath)));
+        final destFile = File(_resolvePath(p.join(output, relativePath)));
         await destFile.parent.create(recursive: true);
         await entity.copy(destFile.path);
         copied.add(relativePath);
@@ -497,44 +504,7 @@ class BuildRunner {
   }
 
   String _resolvePath(String relativeOrAbsolute) {
-    final file = File(relativeOrAbsolute);
-    if (file.isAbsolute) {
-      return relativeOrAbsolute;
-    }
-    if (workingDirectory == '.') {
-      return relativeOrAbsolute;
-    }
-    final normalizedDir = workingDirectory.endsWith('/')
-        ? workingDirectory.substring(0, workingDirectory.length - 1)
-        : workingDirectory;
-    return '$normalizedDir/$relativeOrAbsolute';
-  }
-
-  static String _resolveCanonicalPath(String path) {
-    final normalized = Directory(path).absolute.uri
-        .normalizePath()
-        .toFilePath();
-    if (normalized.length > 1 && normalized.endsWith('/')) {
-      return normalized.substring(0, normalized.length - 1);
-    }
-    return normalized;
-  }
-
-  static String _joinPath(String base, String child) {
-    final normalized = base.endsWith('/')
-        ? base.substring(0, base.length - 1)
-        : base;
-    return '$normalized/$child';
-  }
-
-  static String _basename(String path) {
-    final normalized = path.endsWith('/')
-        ? path.substring(0, path.length - 1)
-        : path;
-    final index = normalized.lastIndexOf(Platform.pathSeparator);
-    final slashIndex = normalized.lastIndexOf('/');
-    final cut = index > slashIndex ? index : slashIndex;
-    return cut == -1 ? normalized : normalized.substring(cut + 1);
+    return p.normalize(p.join(workingDirectory, relativeOrAbsolute));
   }
 
   static String _formatSize(int bytes) {

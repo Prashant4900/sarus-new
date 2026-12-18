@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:path/path.dart' as p;
 import 'package:sarus_cli/src/dev_runner.dart';
 
 /// Runs the Sarus server in development mode with hot restart on file changes.
@@ -74,7 +75,7 @@ class DevCommand extends Command<int> {
     if (!Directory(directory).existsSync()) {
       usageException('Project directory "$directory" does not exist.');
     }
-    if (!File('$directory/$target').existsSync()) {
+    if (!File(p.join(directory, target)).existsSync()) {
       usageException('Server entrypoint "$target" not found in "$directory".');
     }
 

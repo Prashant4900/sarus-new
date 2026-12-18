@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:sarus_cli/src/env_generator.dart';
+import 'package:watcher/watcher.dart';
 
 /// Returns `true` if a file system change at [path] (or move [destination])
 /// should trigger a development server restart.
@@ -16,13 +18,13 @@ bool shouldTriggerRestart(String path, {String? destination}) {
 }
 
 bool _isWatchedPath(String rawPath) {
-  final segments = rawPath.split(RegExp(r'[\\/]'));
+  final segments = p.split(rawPath);
   const ignoredDirs = {'.dart_tool', '.git', 'build', '.idea', '.vscode'};
   if (segments.any(ignoredDirs.contains)) {
     return false;
   }
 
-  final fileName = segments.isEmpty ? '' : segments.last;
+  final fileName = p.basename(rawPath);
   if (fileName == '.env.example') {
     return false;
   }
@@ -79,7 +81,7 @@ class DevRunner {
   final StringSink _stderr;
 
   Process? _process;
-  StreamSubscription<FileSystemEvent>? _watchSub;
+  StreamSubscription<WatchEvent>? _watchSub;
   StreamSubscription<String>? _stdoutSub;
   StreamSubscription<String>? _stderrSub;
   Timer? _debounceTimer;
@@ -124,14 +126,14 @@ class DevRunner {
 
     await _syncEnv();
 
-    _watchSub = dir
-        .watch(recursive: true)
-        .listen(
-          _onFileEvent,
-          onError: (Object error) {
-            _stderr.writeln('[sarus] File watcher error: $error');
-          },
-        );
+    final watcher = DirectoryWatcher(workingDirectory);
+    _watchSub = watcher.events.listen(
+      _onWatchEvent,
+      onError: (Object error) {
+        _stderr.writeln('[sarus] File watcher error: $error');
+      },
+    );
+    await watcher.ready;
 
     await _startProcess();
   }
@@ -155,21 +157,22 @@ class DevRunner {
     _stdout.writeln('[sarus] Dev server stopped.');
   }
 
-  void _onFileEvent(FileSystemEvent event) {
+  void _onWatchEvent(WatchEvent event) {
     if (_isStopping || !_isRunning) {
       return;
     }
 
-    final destination = event is FileSystemMoveEvent ? event.destination : null;
-    if (!shouldTriggerRestart(event.path, destination: destination)) {
+    if (!shouldTriggerRestart(event.path)) {
       return;
     }
 
-    final changedPath = destination ?? event.path;
+    final changedPath = event.path;
     final suppressUntil = _suppressGeneratedUntil;
     if (suppressUntil != null &&
         DateTime.now().isBefore(suppressUntil) &&
-        changedPath.endsWith(EnvGenerator.generatedDartPath)) {
+        p
+            .normalize(changedPath)
+            .endsWith(p.normalize(EnvGenerator.generatedDartPath))) {
       return;
     }
 

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 /// Name/value pair emitted as a Docker `ENV` entry from `sarus.env`.
@@ -78,12 +79,18 @@ abstract final class EnvGenerator {
     final changedFiles = <String>[];
 
     final dartContent = _renderDartFile(spec, sourceLabel: sourceLabel);
-    if (await _writeIfChanged('$directory/$generatedDartPath', dartContent)) {
+    if (await _writeIfChanged(
+      p.join(directory, generatedDartPath),
+      dartContent,
+    )) {
       changedFiles.add(generatedDartPath);
     }
 
     final exampleContent = _renderExampleEnv(spec);
-    if (await _writeIfChanged('$directory/$exampleEnvPath', exampleContent)) {
+    if (await _writeIfChanged(
+      p.join(directory, exampleEnvPath),
+      exampleContent,
+    )) {
       changedFiles.add(exampleEnvPath);
     }
 
@@ -111,21 +118,21 @@ abstract final class EnvGenerator {
     final prodSpec = _EnvSpec.fromYaml(envSection).toProduction();
 
     await _writeIfChanged(
-      '$buildDirectory/$configFilePath',
+      p.join(buildDirectory, configFilePath),
       _renderProductionConfigYaml(prodSpec),
     );
     await _writeIfChanged(
-      '$buildDirectory/$generatedDartPath',
+      p.join(buildDirectory, generatedDartPath),
       _renderDartFile(prodSpec, sourceLabel: 'sarus.yaml (env)'),
     );
     await _writeIfChanged(
-      '$buildDirectory/$exampleEnvPath',
+      p.join(buildDirectory, exampleEnvPath),
       _renderExampleEnv(prodSpec),
     );
   }
 
   static (String, YamlMap)? _loadEnvSection(String directory) {
-    final sarusFile = File('$directory/$configFilePath');
+    final sarusFile = File(p.join(directory, configFilePath));
     if (sarusFile.existsSync()) {
       final parsed = loadYaml(sarusFile.readAsStringSync());
       if (parsed is! YamlMap) {
@@ -143,7 +150,7 @@ abstract final class EnvGenerator {
       return ('sarus.yaml (env)', envSection);
     }
 
-    final pubspecFile = File('$directory/pubspec.yaml');
+    final pubspecFile = File(p.join(directory, 'pubspec.yaml'));
     if (!pubspecFile.existsSync()) {
       return null;
     }
