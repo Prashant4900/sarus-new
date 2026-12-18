@@ -68,7 +68,7 @@ class _ItemsController extends SarusController {
   }
 }
 
-class _Phase7App extends SarusApplication {
+class _TestClientApp extends SarusApplication {
   new(this._staticRoot);
 
   final String _staticRoot;
@@ -129,97 +129,15 @@ class _Phase7App extends SarusApplication {
 }
 
 void main() {
-  group('Request.test and Response readers', () {
-    test('constructs synthetic requests without sockets', () async {
-      final jsonReq = Request.test(
-        method: 'post',
-        path: 'users/42?verbose=true&tag=a&tag=b',
-        headers: {
-          'Authorization': 'Bearer tok-123',
-          'Cookie': 'session=xyz; theme=dark',
-        },
-        json: {'name': 'Sarus'},
-        params: const {'id': '42'},
-        remaining: const ['extra'],
-        locals: {_Note: const _Note('local-note')},
-      );
-
-      expect(jsonReq.method, 'POST');
-      expect(jsonReq.uri.path, '/users/42');
-      expect(jsonReq.paramInt('id'), 42);
-      expect(jsonReq.queryBool('verbose'), isTrue);
-      expect(jsonReq.queryList('tag'), ['a', 'b']);
-      expect(jsonReq.remaining, ['extra']);
-      expect(jsonReq.hasRemaining, isTrue);
-      expect(jsonReq.bearerToken, 'tok-123');
-      expect(jsonReq.cookies, {'session': 'xyz', 'theme': 'dark'});
-      expect(jsonReq.header('authorization'), 'Bearer tok-123');
-      expect(
-        jsonReq.headers.value(HttpHeaders.authorizationHeader),
-        'Bearer tok-123',
-      );
-      expect(jsonReq.headers['CONTENT-TYPE'], [
-        'application/json; charset=utf-8',
-      ]);
-      expect(jsonReq.headers.contentType?.mimeType, 'application/json');
-      expect(jsonReq.headersAll['CONTENT-TYPE'], [
-        'application/json; charset=utf-8',
-      ]);
-      expect(jsonReq.contentType?.mimeType, 'application/json');
-      expect(await jsonReq.jsonMap(), {'name': 'Sarus'});
-      expect(jsonReq.get<_Note>().text, 'local-note');
-      expect(jsonReq.connectionInfo, isNull);
-      expect(jsonReq.rawOrNull, isNull);
-      expect(() => jsonReq.raw, throwsStateError);
-    });
-
-    test(
-      'supports string/bytes/empty bodies and validates arguments',
-      () async {
-        final emptyReq = Request.test();
-        expect(await emptyReq.bytes(), isEmpty);
-        expect(emptyReq.contentLength, 0);
-
-        final byteReq = Request.test(method: 'PUT', body: [1, 2, 3]);
-        expect(await byteReq.bytes(), [1, 2, 3]);
-
-        final capped = Request.test(body: 'too long', maxBodyBytes: 4);
-        expect(capped.bytes(), throwsA(isA<PayloadTooLargeException>()));
-
-        expect(() => Request.test(method: '  '), throwsArgumentError);
-        expect(
-          () => Request.test(body: 'raw', json: {'a': 1}),
-          throwsArgumentError,
-        );
-        expect(() => Request.test(body: 123), throwsArgumentError);
-      },
-    );
-
-    test(
-      'reads JSON and strips body cleanly with Response.withoutBody',
-      () async {
-        final res = Response.json({'hello': 'world'});
-        expect(await res.readAsJson(), {'hello': 'world'});
-
-        final headRes = res.withoutBody();
-        expect(headRes.statusCode, HttpStatus.ok);
-        expect(headRes.contentType?.mimeType, 'application/json');
-        expect(headRes.contentLength, '{"hello":"world"}'.length);
-        expect(await headRes.readAsBytes(), isEmpty);
-        expect(await headRes.readAsString(), isEmpty);
-      },
-    );
-  });
-
   group('SarusApplication.handle & SarusTestClient', () {
     late Directory tempDir;
-    late _Phase7App app;
+    late _TestClientApp app;
     late SarusTestClient client;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp('sarus_phase7_');
+      tempDir = await Directory.systemTemp.createTemp('sarus_test_client_');
       File('${tempDir.path}/hello.txt').writeAsStringSync('static ok');
-      app = _Phase7App(tempDir.path);
+      app = _TestClientApp(tempDir.path);
       client = SarusTestClient(
         app,
         defaultHeaders: {

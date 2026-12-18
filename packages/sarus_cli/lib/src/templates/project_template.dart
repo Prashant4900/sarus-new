@@ -43,11 +43,14 @@ environment:
 
 dependencies:
   sarus:
-    path: ..
+    git:
+      url: https://github.com/Prashant4900/sarus-new.git
 
 dev_dependencies:
   sarus_lint:
-    path: ../packages/sarus_lint
+    git:
+      url: https://github.com/Prashant4900/sarus-new.git
+      path: packages/sarus_lint
   test: ^1.25.6
 ''',
     'sarus.yaml': '''

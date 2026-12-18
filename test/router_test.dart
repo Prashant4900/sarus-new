@@ -250,131 +250,140 @@ class _RfcRoutingApp extends SarusApplication {
 
 void main() {
   group('SarusRouter, Controller, Endpoint, and Middleware graph', () {
-    test('resolves nested routers, middleware order, params, and body', () async {
-      final log = <String>[];
-      final app = _TestApp(log);
-      await app.start(host: InternetAddress.loopbackIPv4, port: 0);
-      addTearDown(app.stop);
+    test(
+      'resolves nested routers, middleware order, params, and body',
+      () async {
+        final log = <String>[];
+        final app = _TestApp(log);
+        await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+        addTearDown(app.stop);
 
-      final (pingStatus, pingBody, _) = await _send(
-        'GET',
-        app.boundPort,
-        '/api/v1/users/ping',
-      );
-      expect(pingStatus, HttpStatus.ok);
-      expect(jsonDecode(pingBody), {'pong': true});
-      expect(log, [
-        'before:app',
-        'before:api',
-        'before:v1',
-        'before:controller',
-        'before:endpoint',
-        'handler:ping:get',
-        'after:endpoint',
-        'after:controller',
-        'after:v1',
-        'after:api',
-        'after:app',
-      ]);
+        final (pingStatus, pingBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/api/v1/users/ping',
+        );
+        expect(pingStatus, HttpStatus.ok);
+        expect(jsonDecode(pingBody), {'pong': true});
+        expect(log, [
+          'before:app',
+          'before:api',
+          'before:v1',
+          'before:controller',
+          'before:endpoint',
+          'handler:ping:get',
+          'after:endpoint',
+          'after:controller',
+          'after:v1',
+          'after:api',
+          'after:app',
+        ]);
 
-      final (postPingStatus, postPingBody, _) = await _send(
-        'POST',
-        app.boundPort,
-        '/api/v1/users/ping',
-      );
-      expect(postPingStatus, HttpStatus.created);
-      expect(jsonDecode(postPingBody), {'posted': true});
+        final (postPingStatus, postPingBody, _) = await _send(
+          'POST',
+          app.boundPort,
+          '/api/v1/users/ping',
+        );
+        expect(postPingStatus, HttpStatus.created);
+        expect(jsonDecode(postPingBody), {'posted': true});
 
-      final (deletePingStatus, deletePingBody, _) = await _send(
-        'DELETE',
-        app.boundPort,
-        '/api/v1/users/ping',
-      );
-      expect(deletePingStatus, HttpStatus.methodNotAllowed);
-      expect(jsonDecode(deletePingBody), {'error': 'Method Not Allowed'});
+        final (deletePingStatus, deletePingBody, _) = await _send(
+          'DELETE',
+          app.boundPort,
+          '/api/v1/users/ping',
+        );
+        expect(deletePingStatus, HttpStatus.methodNotAllowed);
+        expect(jsonDecode(deletePingBody), {'error': 'Method Not Allowed'});
 
-      final (unauthStatus, unauthBody, _) = await _send(
-        'GET',
-        app.boundPort,
-        '/api/v1/users/me',
-      );
-      expect(unauthStatus, HttpStatus.unauthorized);
-      expect(jsonDecode(unauthBody), {'error': 'Invalid token'});
+        final (unauthStatus, unauthBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/api/v1/users/me',
+        );
+        expect(unauthStatus, HttpStatus.unauthorized);
+        expect(jsonDecode(unauthBody), {'error': 'Invalid token'});
 
-      final (meStatus, meBody, _) = await _send(
-        'GET',
-        app.boundPort,
-        '/api/v1/users/me',
-        headers: {HttpHeaders.authorizationHeader: 'Bearer secret'},
-      );
-      expect(meStatus, HttpStatus.ok);
-      expect(jsonDecode(meBody), {'user': 'alice'});
+        final (meStatus, meBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/api/v1/users/me',
+          headers: {HttpHeaders.authorizationHeader: 'Bearer secret'},
+        );
+        expect(meStatus, HttpStatus.ok);
+        expect(jsonDecode(meBody), {'user': 'alice'});
 
-      final (userStatus, userBody, _) = await _send(
-        'GET',
-        app.boundPort,
-        '/api/v1/users/42?tab=profile',
-      );
-      expect(userStatus, HttpStatus.ok);
-      expect(jsonDecode(userBody), {'id': '42', 'tab': 'profile'});
+        final (userStatus, userBody, _) = await _send(
+          'GET',
+          app.boundPort,
+          '/api/v1/users/42?tab=profile',
+        );
+        expect(userStatus, HttpStatus.ok);
+        expect(jsonDecode(userBody), {'id': '42', 'tab': 'profile'});
 
-      final (createStatus, createBody, _) = await _send(
-        'POST',
-        app.boundPort,
-        '/api/v1/users',
-        body: '{"name":"sarus"}',
-      );
-      expect(createStatus, HttpStatus.created);
-      expect(jsonDecode(createBody), {'created': 'sarus'});
+        final (createStatus, createBody, _) = await _send(
+          'POST',
+          app.boundPort,
+          '/api/v1/users',
+          body: '{"name":"sarus"}',
+        );
+        expect(createStatus, HttpStatus.created);
+        expect(jsonDecode(createBody), {'created': 'sarus'});
 
-      final (badJsonStatus, badJsonBody, _) = await _send(
-        'POST',
-        app.boundPort,
-        '/api/v1/users',
-        body: '{invalid',
-      );
-      expect(badJsonStatus, HttpStatus.badRequest);
-      expect(jsonDecode(badJsonBody), {'error': 'Invalid JSON request body.'});
-    });
+        final (badJsonStatus, badJsonBody, _) = await _send(
+          'POST',
+          app.boundPort,
+          '/api/v1/users',
+          body: '{invalid',
+        );
+        expect(badJsonStatus, HttpStatus.badRequest);
+        expect(jsonDecode(badJsonBody), {
+          'error': 'Invalid JSON request body.',
+        });
+      },
+    );
 
-    test('validates method names, cycles, duplicates, and collisions', () async {
-      expect(
-        () => SarusRouter()..add(' ', '/x', (_) => Response.text('x')),
-        throwsArgumentError,
-      );
-      expect(
-        () => SarusRouter()..add('FOOBAR', '/x', (_) => Response.text('x')),
-        throwsArgumentError,
-      );
+    test(
+      'validates method names, cycles, duplicates, and collisions',
+      () async {
+        expect(
+          () => SarusRouter()..add(' ', '/x', (_) => Response.text('x')),
+          throwsArgumentError,
+        );
+        expect(
+          () => SarusRouter()..add('FOOBAR', '/x', (_) => Response.text('x')),
+          throwsArgumentError,
+        );
 
-      final a = _CyclicRouter();
-      final b = _CyclicRouter();
-      a.peer = b;
-      b.peer = a;
-      await expectLater(
-        () => _CyclicApp(a).start(host: InternetAddress.loopbackIPv4, port: 0),
-        throwsStateError,
-      );
+        final a = _CyclicRouter();
+        final b = _CyclicRouter();
+        a.peer = b;
+        b.peer = a;
+        await expectLater(
+          () =>
+              _CyclicApp(a).start(host: InternetAddress.loopbackIPv4, port: 0),
+          throwsStateError,
+        );
 
-      await expectLater(
-        () => _DuplicateApp().start(
-          host: InternetAddress.loopbackIPv4,
-          port: 0,
-        ),
-        throwsStateError,
-      );
+        await expectLater(
+          () => _DuplicateApp().start(
+            host: InternetAddress.loopbackIPv4,
+            port: 0,
+          ),
+          throwsStateError,
+        );
 
-      final routeFirst = SarusRouter()
-        ..get('/collide', (_) => Response.text('route'))
-        ..endpoint(const _HeadTestEndpoint())
-        ..get('/ep', (_) => Response.text('boom'));
-      expect(routeFirst.compile, throwsStateError);
+        final routeFirst = SarusRouter()
+          ..get('/collide', (_) => Response.text('route'))
+          ..endpoint(const _HeadTestEndpoint())
+          ..get('/ep', (_) => Response.text('boom'));
+        expect(routeFirst.compile, throwsStateError);
 
-      final endpointFirst = SarusRouter()
-        ..endpoint(const _HeadTestEndpoint())
-        ..post('/ep', (_) => Response.text('boom'));
-      expect(endpointFirst.compile, throwsStateError);
-    });
+        final endpointFirst = SarusRouter()
+          ..endpoint(const _HeadTestEndpoint())
+          ..post('/ep', (_) => Response.text('boom'));
+        expect(endpointFirst.compile, throwsStateError);
+      },
+    );
   });
 
   group('RFC 9110 route matching & method dispatch', () {

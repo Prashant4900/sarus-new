@@ -96,8 +96,9 @@ void main() {
           File('$outputDir/pubspec.yaml').readAsStringSync(),
           allOf(
             contains('sdk: ^${detectSdkVersion()}'),
-            contains('path: ..'),
-            contains('path: ../packages/sarus_lint'),
+            contains('url: https://github.com/Prashant4900/sarus-new.git'),
+            contains('path: packages/sarus_lint'),
+            isNot(contains('path: ..')),
             isNot(contains('env:')),
           ),
         );

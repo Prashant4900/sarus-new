@@ -68,10 +68,7 @@ class _RoutedApp extends SarusApplication {
   void routes(SarusRouter router) {
     router
       ..get('/', (_) => Response.text('home'))
-      ..post(
-        '/items',
-        (_) => Response.json({'created': true}, statusCode: 201),
-      )
+      ..post('/items', (_) => Response.json({'created': true}, statusCode: 201))
       ..options('/custom-options', (_) => Response.text('custom-opt'))
       ..get('/boom', (_) => throw StateError('unexpected crash'));
   }

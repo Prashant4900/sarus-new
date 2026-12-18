@@ -37,7 +37,10 @@ void main() {
           headers: {'Origin': 'https://a.example.com'},
         ),
       );
-      expect(credHeaders['Access-Control-Allow-Origin'], 'https://a.example.com');
+      expect(
+        credHeaders['Access-Control-Allow-Origin'],
+        'https://a.example.com',
+      );
       expect(credHeaders['Access-Control-Allow-Credentials'], 'true');
       expect(credHeaders['Access-Control-Expose-Headers'], 'X-Request-Id');
       expect(credHeaders['Access-Control-Max-Age'], '600');

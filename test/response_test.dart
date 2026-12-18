@@ -102,10 +102,7 @@ void main() {
         expect(modified.headersAll['X-Multi'], ['a', 'b']);
         expect(await modified.readAsString(), 'plain');
 
-        final cleared = modified.copyWith(
-          headers: {'X-One': null},
-          body: null,
-        );
+        final cleared = modified.copyWith(headers: {'X-One': null}, body: null);
         expect(cleared.headers.containsKey('X-One'), isFalse);
         expect(await cleared.readAsBytes(), isEmpty);
       },

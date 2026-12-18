@@ -11,7 +11,7 @@ See [PHASES.md](PHASES.md) for the full core framework roadmap (Phases 3–7).
 
 ## Pending Before Release
 
-- [ ] **Template hosted dependencies (`sarus create`)**: Switch `packages/sarus_cli/lib/src/templates/project_template.dart` from development `path: ..` / `path: ../packages/sarus_lint` dependencies back to hosted `pub.dev` versions (or add an opt-in `--local` flag for workspace dev).
+- [ ] **Template hosted dependencies (`sarus create`)**: Switch `packages/sarus_cli/lib/src/templates/project_template.dart` from the temporary `git:` dependency (`https://github.com/Prashant4900/sarus-new.git`) back to hosted `pub.dev` versions (or add an opt-in `--local` flag for workspace dev).
 - [ ] **Path dependencies in `--no-precompiled` builds (`sarus build`)**: Vendor or rewrite local `path:` dependencies inside `build/` so `--no-precompiled` Docker builds also work when a project uses local `path:` dependencies.
 - [ ] **Auto `dart pub get` in `sarus create`**: Optionally run `dart pub get` (via `--[no-]pub`) right after scaffolding a new project.
 - [ ] **Global `--verbose` (`-v`) logging in `sarus_cli`**: Wire `-v`/`--verbose` across `create`, `module`, `gen-env`, `dev`, and `build` (currently only used by `--version --verbose`).

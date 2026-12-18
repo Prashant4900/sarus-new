@@ -136,24 +136,27 @@ void main() {
       expect(() => jsonReq.raw, throwsStateError);
     });
 
-    test('supports string/bytes/empty bodies and validates arguments', () async {
-      final emptyReq = Request.test();
-      expect(await emptyReq.bytes(), isEmpty);
-      expect(emptyReq.contentLength, 0);
+    test(
+      'supports string/bytes/empty bodies and validates arguments',
+      () async {
+        final emptyReq = Request.test();
+        expect(await emptyReq.bytes(), isEmpty);
+        expect(emptyReq.contentLength, 0);
 
-      final byteReq = Request.test(method: 'PUT', body: [1, 2, 3]);
-      expect(await byteReq.bytes(), [1, 2, 3]);
+        final byteReq = Request.test(method: 'PUT', body: [1, 2, 3]);
+        expect(await byteReq.bytes(), [1, 2, 3]);
 
-      final capped = Request.test(body: 'too long', maxBodyBytes: 4);
-      expect(capped.bytes(), throwsA(isA<PayloadTooLargeException>()));
+        final capped = Request.test(body: 'too long', maxBodyBytes: 4);
+        expect(capped.bytes(), throwsA(isA<PayloadTooLargeException>()));
 
-      expect(() => Request.test(method: '  '), throwsArgumentError);
-      expect(
-        () => Request.test(body: 'raw', json: {'a': 1}),
-        throwsArgumentError,
-      );
-      expect(() => Request.test(body: 123), throwsArgumentError);
-    });
+        expect(() => Request.test(method: '  '), throwsArgumentError);
+        expect(
+          () => Request.test(body: 'raw', json: {'a': 1}),
+          throwsArgumentError,
+        );
+        expect(() => Request.test(body: 123), throwsArgumentError);
+      },
+    );
   });
 
   group('Request live HTTP parsing & limits', () {
