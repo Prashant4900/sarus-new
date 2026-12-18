@@ -37,6 +37,10 @@ abstract class SarusApplication {
   /// [LoggingMiddleware].
   bool get logRequests => true;
 
+  /// Maximum allowed incoming request body size in bytes (`null` for
+  /// unlimited). Defaults to [Request.defaultMaxBodyBytes] (`10 MB`).
+  int? get maxBodyBytes => Request.defaultMaxBodyBytes;
+
   /// Global middlewares applied to every incoming request.
   List<SarusMiddleware> get middlewares => const [];
 
@@ -58,37 +62,73 @@ abstract class SarusApplication {
   /// Registers root-level routes directly on [router].
   void routes(SarusRouter router) {}
 
+  /// Handles unexpected non-[HttpException] errors thrown while processing
+  /// [request].
+  ///
+  /// Defaults to logging the error via [logger] and returning a generic JSON
+  /// `500 Internal Server Error` response.
+  FutureOr<Response> onError(
+    Request request,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    logger.error(
+      'Unhandled error handling ${request.method} ${request.uri}',
+      error,
+      stackTrace,
+    );
+    return const InternalServerErrorException().toResponse();
+  }
+
   /// Handles an incoming raw [HttpRequest].
   ///
-  /// Applies [cors], logs request activity when [logRequests] is `true`,
-  /// responds to `OPTIONS` preflight requests, runs matched route/middleware
-  /// pipelines, converts [HttpException]s into JSON error responses, and
-  /// provides built-in `GET /health` and `404` fallback.
+  /// Applies [cors] to the resulting [Response], logs request activity when
+  /// [logRequests] is `true`, responds to `OPTIONS` preflight requests when no
+  /// explicit `OPTIONS` route matches, runs matched route/middleware pipelines,
+  /// converts [HttpException]s into JSON error responses, delegates unhandled
+  /// errors to [onError], and provides built-in `GET /health` and `404`
+  /// fallback.
   Future<void> handleRequest(HttpRequest rawRequest) async {
     final corsConfig = cors;
-    corsConfig?.applyTo(rawRequest.response);
-
-    final request = Request(rawRequest);
-    final match = _compiledRouter?.match(request.method, request.uri.path);
-
+    final request = Request(rawRequest, maxBodyBytes: maxBodyBytes);
     Future<Response> dispatch(Request req) async {
+      Response response;
       try {
-        if (corsConfig != null && req.method == 'OPTIONS') {
-          return const Response.empty();
+        final match = _compiledRouter?.match(req.method, req.uri.path);
+        if (match != null && !match.isMethodNotAllowed) {
+          response = await match.handler(req.withParams(match.params));
+        } else if (corsConfig != null && req.method == 'OPTIONS') {
+          final fallback = composeMiddlewares(
+            middlewares,
+            (_) => const Response.empty(),
+          );
+          response = await fallback(req);
+        } else if (match != null && match.isMethodNotAllowed) {
+          final fallback = composeMiddlewares(
+            middlewares,
+            (_) => throw MethodNotAllowedException(
+              'Method Not Allowed',
+              null,
+              match.allowedMethods,
+            ),
+          );
+          response = await fallback(req);
+        } else {
+          final fallback = composeMiddlewares(
+            middlewares,
+            (_) => Response.notFound(),
+          );
+          response = await fallback(req);
         }
-        if (match != null) {
-          return await match.handler(req.withParams(match.params));
-        }
-        final fallback = composeMiddlewares(
-          middlewares,
-          (_) => Response.json({
-            'error': 'Not Found',
-          }, statusCode: HttpStatus.notFound),
-        );
-        return await fallback(req);
       } on HttpException catch (error) {
-        return error.toResponse();
+        response = error.toResponse();
+      } on Object catch (error, stackTrace) {
+        response = await onError(req, error, stackTrace);
       }
+
+      return corsConfig == null
+          ? response
+          : corsConfig.applyToResponse(req, response);
     }
 
     final pipeline = logRequests
@@ -96,7 +136,10 @@ abstract class SarusApplication {
         : dispatch(request);
 
     final response = await pipeline;
-    await response.writeTo(rawRequest.response);
+    await response.writeTo(
+      rawRequest.response,
+      isHeadRequest: request.method == 'HEAD',
+    );
   }
 
   /// Runs [setup], compiles the router graph, and binds the underlying

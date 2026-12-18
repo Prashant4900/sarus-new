@@ -6,10 +6,12 @@ import 'package:sarus/src/http/request.dart';
 import 'package:sarus/src/http/response.dart';
 
 /// Optional class-based HTTP endpoint owning a single [path] and overriding
-/// one or more HTTP verb handlers (`get`, `post`, `put`, `patch`, `delete`).
+/// one or more HTTP verb handlers (`get`, `post`, `put`, `patch`, `delete`,
+/// `head`, `options`).
 ///
 /// Unimplemented verb methods default to `null`, automatically returning
-/// `405 Method Not Allowed`.
+/// `405 Method Not Allowed`. `HEAD` falls back to [get] when unimplemented
+/// (response body is omitted automatically by `Response.writeTo`).
 abstract class SarusEndpoint {
   /// Creates a [SarusEndpoint].
   const new();
@@ -35,6 +37,12 @@ abstract class SarusEndpoint {
   /// Handles `DELETE` requests for [path], or returns `null` if unsupported.
   FutureOr<Response>? delete(Request request) => null;
 
+  /// Handles `HEAD` requests for [path], defaulting to [get] when `null`.
+  FutureOr<Response>? head(Request request) => null;
+
+  /// Handles `OPTIONS` requests for [path], or returns `null` if unsupported.
+  FutureOr<Response>? options(Request request) => null;
+
   /// Dispatches [request] to the matching HTTP verb method, throwing
   /// [MethodNotAllowedException] if unimplemented.
   Future<Response> dispatch(Request request) async {
@@ -44,6 +52,8 @@ abstract class SarusEndpoint {
       'PUT' => put(request),
       'PATCH' => patch(request),
       'DELETE' => delete(request),
+      'HEAD' => head(request) ?? get(request),
+      'OPTIONS' => options(request),
       _ => null,
     };
 
