@@ -118,6 +118,10 @@ void main() {
         expect(File('$outputDir/.env.example').existsSync(), isTrue);
         expect(File('$outputDir/test/server_test.dart').existsSync(), isTrue);
         expect(
+          File('$outputDir/test/server_test.dart').readAsStringSync(),
+          allOf(contains('SarusTestClient'), isNot(contains('HttpClient'))),
+        );
+        expect(
           File('$outputDir/README.md').readAsStringSync(),
           allOf(
             contains('sarus dev'),

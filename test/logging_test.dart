@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -60,6 +61,66 @@ void main() {
       });
 
       expect(out.toString(), '[2026-03-04 05:06:07] [INFO] tick\n');
+    });
+
+    test('emits structured JSON logs with error and stackTrace', () {
+      final out = StringBuffer();
+      final err = StringBuffer();
+      final fixedTime = DateTime.utc(2026, 3, 4, 5, 6, 7);
+      final trace = StackTrace.fromString('#0 main (file:///app.dart:10:3)');
+
+      withClock(Clock.fixed(fixedTime), () {
+        SarusLogger(json: true, stdoutSink: out, stderrSink: err)
+          ..info('started')
+          ..error('failed', StateError('boom'), trace);
+      });
+
+      final infoJson =
+          jsonDecode(out.toString().trim()) as Map<String, Object?>;
+      expect(infoJson, {
+        'timestamp': '2026-03-04T05:06:07.000Z',
+        'level': 'INFO',
+        'message': 'started',
+      });
+
+      final errJson = jsonDecode(err.toString().trim()) as Map<String, Object?>;
+      expect(errJson['timestamp'], '2026-03-04T05:06:07.000Z');
+      expect(errJson['level'], 'ERROR');
+      expect(errJson['message'], 'failed');
+      expect(errJson['error'], 'Bad state: boom');
+      expect(errJson['stackTrace'], contains('app.dart 10:3'));
+
+      final noTsOut = StringBuffer();
+      SarusLogger(
+        json: true,
+        includeTimestamp: false,
+        stdoutSink: noTsOut,
+      ).info('quiet');
+      expect(jsonDecode(noTsOut.toString().trim()), {
+        'level': 'INFO',
+        'message': 'quiet',
+      });
+    });
+
+    test('supports custom LogFormatter', () {
+      final out = StringBuffer();
+      final err = StringBuffer();
+      final fixedTime = DateTime.utc(2026, 3, 4, 5, 6, 7);
+
+      withClock(Clock.fixed(fixedTime), () {
+        SarusLogger(
+            formatter: (record) =>
+                '${record.timestamp.toIso8601String()}|'
+                '${record.level.label}|${record.message}|${record.error}',
+            stdoutSink: out,
+            stderrSink: err,
+          )
+          ..info('hello')
+          ..error('oops', 'details');
+      });
+
+      expect(out.toString(), '2026-03-04T05:06:07.000Z|INFO|hello|null\n');
+      expect(err.toString(), '2026-03-04T05:06:07.000Z|ERROR|oops|details\n');
     });
   });
 

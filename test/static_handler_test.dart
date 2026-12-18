@@ -75,6 +75,7 @@ void main() {
     File('${publicDir.path}/index.html')
         .writeAsStringSync('<!doctype html><html><body>Home</body></html>');
     File('${publicDir.path}/hello.txt').writeAsStringSync('Hello static!');
+    File('${publicDir.path}/empty.txt').writeAsStringSync('');
     File('${publicDir.path}/app.js').writeAsStringSync('console.log(1);');
     // Extensionless PNG magic bytes for header-byte MIME sniffing.
     File('${publicDir.path}/mystery').writeAsBytesSync(const [
@@ -341,4 +342,142 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test(
+    'supports single byte Range requests, HEAD, 416, and invalid ranges',
+    () async {
+      Future<HttpClientResponse> getRange(
+        String path, {
+        String? range,
+        bool head = false,
+      }) async {
+        final uri = Uri.parse('http://localhost:${server.port}$path');
+        final req = head ? await client.headUrl(uri) : await client.getUrl(uri);
+        if (range != null) {
+          req.headers.set(HttpHeaders.rangeHeader, range);
+        }
+        return await req.close();
+      }
+
+      // Full response advertises Accept-Ranges: bytes.
+      final fullRes = await getRange('/assets/hello.txt');
+      final fullBody = await utf8.decoder.bind(fullRes).join();
+      expect(fullRes.statusCode, HttpStatus.ok);
+      expect(fullRes.headers.value(HttpHeaders.acceptRangesHeader), 'bytes');
+      expect(fullBody, 'Hello static!');
+
+      // Bounded range (case-insensitive unit name).
+      final boundedRes = await getRange(
+        '/assets/hello.txt',
+        range: 'Bytes=0-4',
+      );
+      final boundedBody = await utf8.decoder.bind(boundedRes).join();
+      expect(boundedRes.statusCode, HttpStatus.partialContent);
+      expect(boundedRes.headers.value(HttpHeaders.acceptRangesHeader), 'bytes');
+      expect(
+        boundedRes.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes 0-4/13',
+      );
+      expect(boundedRes.contentLength, 5);
+      expect(boundedBody, 'Hello');
+
+      // Open-ended prefix range.
+      final prefixRes = await getRange('/assets/hello.txt', range: 'bytes=6-');
+      final prefixBody = await utf8.decoder.bind(prefixRes).join();
+      expect(prefixRes.statusCode, HttpStatus.partialContent);
+      expect(
+        prefixRes.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes 6-12/13',
+      );
+      expect(prefixBody, 'static!');
+
+      // Suffix range.
+      final suffixRes = await getRange('/assets/hello.txt', range: 'bytes=-7');
+      final suffixBody = await utf8.decoder.bind(suffixRes).join();
+      expect(suffixRes.statusCode, HttpStatus.partialContent);
+      expect(
+        suffixRes.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes 6-12/13',
+      );
+      expect(suffixBody, 'static!');
+
+      // Suffix longer than file size clamps to entire file.
+      final longSuffixRes = await getRange(
+        '/assets/hello.txt',
+        range: 'bytes=-100',
+      );
+      final longSuffixBody = await utf8.decoder.bind(longSuffixRes).join();
+      expect(longSuffixRes.statusCode, HttpStatus.partialContent);
+      expect(
+        longSuffixRes.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes 0-12/13',
+      );
+      expect(longSuffixBody, 'Hello static!');
+
+      // Clamped end beyond EOF.
+      final clampedRes = await getRange(
+        '/assets/hello.txt',
+        range: 'bytes=6-99',
+      );
+      final clampedBody = await utf8.decoder.bind(clampedRes).join();
+      expect(clampedRes.statusCode, HttpStatus.partialContent);
+      expect(
+        clampedRes.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes 6-12/13',
+      );
+      expect(clampedBody, 'static!');
+
+      // HEAD with Range returns partial Content-Length and empty body.
+      final headRangeRes = await getRange(
+        '/assets/hello.txt',
+        range: 'bytes=0-4',
+        head: true,
+      );
+      final headBytes = await headRangeRes.fold<List<int>>(
+        <int>[],
+        (acc, chunk) => acc..addAll(chunk),
+      );
+      expect(headRangeRes.statusCode, HttpStatus.partialContent);
+      expect(
+        headRangeRes.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes 0-4/13',
+      );
+      expect(headRangeRes.contentLength, 5);
+      expect(headBytes, isEmpty);
+
+      // Unsatisfiable ranges return 416 with Content-Range: bytes */<size>.
+      for (final (path, range, expectedSize) in [
+        ('/assets/hello.txt', 'bytes=100-200', 13),
+        ('/assets/hello.txt', 'bytes=13-', 13),
+        ('/assets/hello.txt', 'bytes=-0', 13),
+        ('/assets/empty.txt', 'bytes=-5', 0),
+      ]) {
+        final res = await getRange(path, range: range);
+        await res.drain<void>();
+        expect(
+          res.statusCode,
+          HttpStatus.requestedRangeNotSatisfiable,
+          reason: '$path $range',
+        );
+        expect(
+          res.headers.value(HttpHeaders.contentRangeHeader),
+          'bytes */$expectedSize',
+          reason: '$path $range',
+        );
+      }
+
+      // Invalid, non-bytes, empty, or multi-range headers are ignored (200).
+      for (final badRange in [
+        'bytes=5-2',
+        'items=0-4',
+        'bytes=0-1, 3-4',
+        'bytes=-',
+      ]) {
+        final res = await getRange('/assets/hello.txt', range: badRange);
+        final body = await utf8.decoder.bind(res).join();
+        expect(res.statusCode, HttpStatus.ok, reason: badRange);
+        expect(body, 'Hello static!', reason: badRange);
+      }
+    },
+  );
 }

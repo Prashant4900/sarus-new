@@ -12,6 +12,10 @@ import 'package:sarus/src/http/response.dart';
 import 'package:sarus/src/routing/router.dart';
 
 final MimeTypeResolver _defaultMimeTypeResolver = MimeTypeResolver();
+final RegExp _byteRangePattern = RegExp(
+  r'^bytes=(\d*)-(\d*)$',
+  caseSensitive: false,
+);
 
 /// Creates a [RouteHandler] that serves static files safely from [rootPath].
 ///
@@ -38,6 +42,8 @@ final MimeTypeResolver _defaultMimeTypeResolver = MimeTypeResolver();
 ///   is specified.
 /// - Handles `If-None-Match` (`304`, RFC 9110 weak comparison and `*`) and
 ///   `If-Modified-Since` (`304`, ignoring malformed HTTP dates).
+/// - Supports single byte `Range` requests (`206 Partial Content`,
+///   `416 Range Not Satisfiable`, and `Accept-Ranges: bytes`).
 /// - Serves [defaultDocument] (for example, `'index.html'`) for directories and
 ///   issues a `301 Moved Permanently` trailing-slash redirect when the request
 ///   path omits `'/'`.
@@ -193,8 +199,39 @@ Future<Response> _serveFile({
   final mimeType = mimeResolver.lookup(file.path, headerBytes: headerBytes);
   final headers = <String, Object>{
     ...cacheHeaders,
+    HttpHeaders.acceptRangesHeader: 'bytes',
     HttpHeaders.contentTypeHeader: ?mimeType,
   };
+
+  final rangeHeader = request.header(HttpHeaders.rangeHeader);
+  if (rangeHeader != null) {
+    final range = _parseByteRange(rangeHeader.trim(), stat.size);
+    if (range != null) {
+      if (range.unsatisfiable) {
+        return Response.empty(
+          statusCode: HttpStatus.requestedRangeNotSatisfiable,
+          headers: {
+            ...cacheHeaders,
+            HttpHeaders.acceptRangesHeader: 'bytes',
+            HttpHeaders.contentRangeHeader: 'bytes */${stat.size}',
+          },
+        );
+      }
+      final bodyStream = request.method == 'HEAD'
+          ? const Stream<List<int>>.empty()
+          : file.openRead(range.start, range.end + 1);
+      return Response.stream(
+        bodyStream,
+        statusCode: HttpStatus.partialContent,
+        headers: {
+          ...headers,
+          HttpHeaders.contentRangeHeader:
+              'bytes ${range.start}-${range.end}/${stat.size}',
+        },
+        contentLength: range.end - range.start + 1,
+      );
+    }
+  }
 
   final bodyStream = request.method == 'HEAD'
       ? const Stream<List<int>>.empty()
@@ -204,6 +241,58 @@ Future<Response> _serveFile({
     bodyStream,
     headers: headers,
     contentLength: stat.size,
+  );
+}
+
+({int start, int end, bool unsatisfiable})? _parseByteRange(
+  String header,
+  int fileSize,
+) {
+  final match = _byteRangePattern.firstMatch(header);
+  if (match == null) {
+    return null;
+  }
+
+  final startText = match.group(1)!;
+  final endText = match.group(2)!;
+  if (startText.isEmpty && endText.isEmpty) {
+    return null;
+  }
+
+  if (startText.isEmpty) {
+    final suffixLength = int.tryParse(endText);
+    if (suffixLength == null) {
+      return null;
+    }
+    if (fileSize == 0 || suffixLength == 0) {
+      return (start: 0, end: 0, unsatisfiable: true);
+    }
+    final start = suffixLength >= fileSize ? 0 : fileSize - suffixLength;
+    return (start: start, end: fileSize - 1, unsatisfiable: false);
+  }
+
+  final start = int.tryParse(startText);
+  if (start == null) {
+    return null;
+  }
+  if (endText.isEmpty) {
+    if (start >= fileSize) {
+      return (start: 0, end: 0, unsatisfiable: true);
+    }
+    return (start: start, end: fileSize - 1, unsatisfiable: false);
+  }
+
+  final parsedEnd = int.tryParse(endText);
+  if (parsedEnd == null || start > parsedEnd) {
+    return null;
+  }
+  if (start >= fileSize) {
+    return (start: 0, end: 0, unsatisfiable: true);
+  }
+  return (
+    start: start,
+    end: math.min(parsedEnd, fileSize - 1),
+    unsatisfiable: false,
   );
 }
 
