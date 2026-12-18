@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/http/request.dart';
@@ -16,7 +17,7 @@ class LoggingMiddleware extends SarusMiddleware {
 
   @override
   Future<Response> handle(Request request, NextHandler next) async {
-    final stopwatch = Stopwatch()..start();
+    final stopwatch = clock.stopwatch()..start();
     final target = request.uri.hasQuery
         ? '${request.uri.path}?${request.uri.query}'
         : request.uri.path;

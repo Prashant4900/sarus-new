@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:meta/meta.dart';
 import 'package:sarus/src/config/sarus_config.dart';
 import 'package:sarus/src/http/request.dart';
 import 'package:sarus/src/http/response.dart';
 
 /// Cross-Origin Resource Sharing (CORS) configuration.
+@immutable
 class CorsConfig extends SarusConfig {
   /// Creates a [CorsConfig] with optional allowed origins, methods, headers,
   /// credentials support, exposed headers, and preflight cache [maxAge].

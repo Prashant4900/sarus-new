@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:clock/clock.dart';
+import 'package:stack_trace/stack_trace.dart';
+
 /// Severity levels for [SarusLogger].
 enum LogLevel {
   /// Fine-grained diagnostic output.
@@ -54,7 +57,7 @@ class SarusLogger {
         ? (_stderrSink ?? stderr)
         : (_stdoutSink ?? stdout);
     final prefix = includeTimestamp
-        ? '[${_formatTimestamp(DateTime.now())}] [${level.label}]'
+        ? '[${_formatTimestamp(clock.now())}] [${level.label}]'
         : '[${level.label}]';
 
     sink.writeln('$prefix $message');
@@ -62,7 +65,7 @@ class SarusLogger {
       sink.writeln(error);
     }
     if (stackTrace != null) {
-      sink.writeln(stackTrace);
+      sink.writeln(Trace.from(stackTrace).terse);
     }
   }
 

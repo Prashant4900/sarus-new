@@ -1,9 +1,10 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:sarus/src/http/form_data.dart';
 import 'package:sarus/src/http/http_exception.dart';
 
@@ -74,10 +75,7 @@ class Request {
     if (_headersOverride != null) {
       return _headersOverride;
     }
-    final result = LinkedHashMap<String, List<String>>(
-      equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
-      hashCode: (key) => key.toLowerCase().hashCode,
-    );
+    final result = CaseInsensitiveMap<List<String>>();
     raw.headers.forEach((name, values) {
       result[name] = List.unmodifiable(values);
     });
@@ -89,12 +87,10 @@ class Request {
     final override = _headersOverride;
     if (override != null) {
       final target = name.toLowerCase();
-      for (final entry in override.entries) {
-        if (entry.key.toLowerCase() == target && entry.value.isNotEmpty) {
-          return entry.value.join(', ');
-        }
-      }
-      return null;
+      final match = override.entries.firstWhereOrNull(
+        (entry) => entry.key.toLowerCase() == target && entry.value.isNotEmpty,
+      );
+      return match?.value.join(', ');
     }
     return raw.headers.value(name);
   }
@@ -385,7 +381,7 @@ class Request {
   /// `multipart/form-data`.
   Future<FormData> formData() async {
     final data = await bytes();
-    return parseFormDataBytes(
+    return await parseFormDataBytes(
       contentTypeHeader: header(HttpHeaders.contentTypeHeader),
       bytes: data,
     );

@@ -7,7 +7,6 @@ import 'package:test/test.dart';
 
 class _RealtimeTestApp extends SarusApplication {
   final Completer<String?> negotiatedProtocol = Completer<String?>();
-  final Completer<Duration?> seenPingInterval = Completer<Duration?>();
   final Completer<String?> seenRequestId = Completer<String?>();
   final Completer<int?> serverCloseCode = Completer<int?>();
 
@@ -25,18 +24,15 @@ class _RealtimeTestApp extends SarusApplication {
           seenRequestId.complete(request.tryGet<RequestId>()?.value);
         }
         return webSocketHandler(
-          (socket, protocol) {
+          (channel, protocol) {
             if (!negotiatedProtocol.isCompleted) {
               negotiatedProtocol.complete(protocol);
             }
-            if (!seenPingInterval.isCompleted) {
-              seenPingInterval.complete(socket.pingInterval);
-            }
-            socket.listen(
-              (message) => socket.add('echo:$message'),
+            channel.stream.listen(
+              (message) => channel.sink.add('echo:$message'),
               onDone: () {
                 if (!serverCloseCode.isCompleted) {
-                  serverCloseCode.complete(socket.closeCode);
+                  serverCloseCode.complete(channel.closeCode);
                 }
               },
             );
@@ -48,26 +44,29 @@ class _RealtimeTestApp extends SarusApplication {
       })
       ..get(
         '/hijack',
-        (_) => Response.hijack((socket) async {
-          socket.write(
-            'HTTP/1.1 200 OK\r\n'
-            'Content-Type: text/plain\r\n'
-            'Connection: close\r\n'
-            '\r\n'
-            'raw-hijacked',
+        (_) => Response.hijack((channel) async {
+          channel.sink.add(
+            utf8.encode(
+              'HTTP/1.1 200 OK\r\n'
+              'Content-Type: text/plain\r\n'
+              'Connection: close\r\n'
+              '\r\n'
+              'raw-hijacked',
+            ),
           );
-          await socket.flush();
-          await socket.close();
+          await channel.sink.close();
         }),
       )
       ..get(
         '/hijack-hold',
-        (_) => Response.hijack((socket) {
-          socket.write(
-            'HTTP/1.1 101 Switching Protocols\r\n'
-            'Upgrade: custom\r\n'
-            'Connection: Upgrade\r\n'
-            '\r\n',
+        (_) => Response.hijack((channel) {
+          channel.sink.add(
+            utf8.encode(
+              'HTTP/1.1 101 Switching Protocols\r\n'
+              'Upgrade: custom\r\n'
+              'Connection: Upgrade\r\n'
+              '\r\n',
+            ),
           );
         }),
       );
@@ -100,7 +99,6 @@ void main() {
 
     expect(socket.protocol, 'chat.v1');
     expect(await app.negotiatedProtocol.future, 'chat.v1');
-    expect(await app.seenPingInterval.future, const Duration(seconds: 15));
     expect(await app.seenRequestId.future, isNotEmpty);
     expect(server.activeWebSocketCount, 1);
 

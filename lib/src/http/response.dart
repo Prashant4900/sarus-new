@@ -4,6 +4,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:async/async.dart';
+import 'package:http_parser/http_parser.dart';
+import 'package:stream_channel/stream_channel.dart';
+import 'package:web_socket_channel/io.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
 const Object _unset = Object();
 
 const Set<String> _reservedUpgradeHeaders = {
@@ -244,13 +250,15 @@ class Response {
        contentLength = null;
 
   /// Creates an upgraded `101 Switching Protocols` response that upgrades the
-  /// underlying `dart:io` connection via [WebSocketTransformer.upgrade].
+  /// underlying `dart:io` connection via [WebSocketTransformer.upgrade] and
+  /// wraps it in a [WebSocketChannel] (`IOWebSocketChannel`).
   ///
   /// The negotiated subprotocol is passed to [onConnection] (or `null` if none
   /// was negotiated). Active sockets are registered with `SarusServer` for
   /// graceful shutdown when `onWebSocket` is provided by the server runtime.
   factory webSocket(
-    FutureOr<void> Function(WebSocket socket, String? protocol) onConnection, {
+    FutureOr<void> Function(WebSocketChannel channel, String? protocol)
+    onConnection, {
     String? protocol,
     Duration? pingInterval,
     CompressionOptions compression = CompressionOptions.compressionOff,
@@ -282,8 +290,9 @@ class Response {
         socket.pingInterval = pingInterval;
       }
       onWebSocket?.call(socket);
+      final channel = IOWebSocketChannel(socket);
       unawaited(
-        Future<void>.sync(() => onConnection(socket, protocol))
+        Future<void>.sync(() => onConnection(channel, protocol))
             .catchError((Object error, StackTrace stackTrace) {
               if (onError != null) {
                 onError(error, stackTrace);
@@ -301,11 +310,11 @@ class Response {
     );
   }
 
-  /// Creates an upgraded response that detaches the raw TCP [Socket] via
+  /// Creates an upgraded response that detaches the raw TCP socket via
   /// `rawRequest.response.detachSocket(writeHeaders: false)` and transfers
-  /// ownership to [onHijack].
+  /// ownership to [onHijack] as a [StreamChannel].
   factory hijack(
-    FutureOr<void> Function(Socket socket) onHijack, {
+    FutureOr<void> Function(StreamChannel<List<int>> channel) onHijack, {
     int statusCode = HttpStatus.switchingProtocols,
     Map<String, Object> headers = const {},
   }) {
@@ -320,8 +329,9 @@ class Response {
         writeHeaders: false,
       );
       onSocket?.call(socket);
+      final channel = StreamChannel<List<int>>(socket, socket);
       unawaited(
-        Future<void>.sync(() => onHijack(socket))
+        Future<void>.sync(() => onHijack(channel))
             .catchError((Object error, StackTrace stackTrace) {
               if (onError != null) {
                 onError(error, stackTrace);
@@ -399,10 +409,7 @@ class Response {
 
   /// Flattened case-insensitive view of response headers (`values.join(', ')`).
   Map<String, String> get headers {
-    final flat = LinkedHashMap<String, String>(
-      equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
-      hashCode: (key) => key.toLowerCase().hashCode,
-    );
+    final flat = CaseInsensitiveMap<String>();
     headersAll.forEach((key, values) {
       if (values.isNotEmpty) {
         flat[key] = values.join(', ');
@@ -436,9 +443,7 @@ class Response {
     if (stream == null) {
       return Uint8List(0);
     }
-    final builder = BytesBuilder(copy: false);
-    await stream.forEach(builder.add);
-    return builder.takeBytes();
+    return await collectBytes(stream);
   }
 
   /// Decodes the response body as a string using [encoding].
@@ -580,23 +585,15 @@ class Response {
   }
 
   static bool _hasHeader(Map<String, List<String>> headers, String name) {
-    final target = name.toLowerCase();
-    for (final key in headers.keys) {
-      if (key.toLowerCase() == target) {
-        return true;
-      }
-    }
-    return false;
+    return headers.containsKey(name) ||
+        headers.keys.any((key) => key.toLowerCase() == name.toLowerCase());
   }
 
   static Map<String, List<String>> _normalizeHeaders(Map<String, Object> raw) {
     if (raw.isEmpty) {
       return const {};
     }
-    final result = LinkedHashMap<String, List<String>>(
-      equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
-      hashCode: (key) => key.toLowerCase().hashCode,
-    );
+    final result = CaseInsensitiveMap<List<String>>();
     raw.forEach((key, value) {
       result[key] = _coerceHeaderValues(value);
     });
@@ -610,10 +607,7 @@ class Response {
     if (updates == null || updates.isEmpty) {
       return existing;
     }
-    final result = LinkedHashMap<String, List<String>>(
-      equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
-      hashCode: (key) => key.toLowerCase().hashCode,
-    );
+    final result = CaseInsensitiveMap<List<String>>();
     existing.forEach((key, values) {
       result[key] = List.unmodifiable(values);
     });

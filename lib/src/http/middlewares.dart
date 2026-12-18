@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:meta/meta.dart';
 import 'package:sarus/src/config/cors_config.dart';
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/http/request.dart';
 import 'package:sarus/src/http/response.dart';
+import 'package:uuid/uuid.dart';
 
 /// Middleware that applies [CorsConfig] headers to outgoing responses and
 /// optionally answers `OPTIONS` preflight requests with `204 No Content`.
@@ -31,6 +33,7 @@ class CorsMiddleware extends SarusMiddleware {
 }
 
 /// Typed request-scoped correlation identifier stored by [RequestIdMiddleware].
+@immutable
 final class RequestId {
   /// Creates a [RequestId] wrapping [value].
   const new(this.value);
@@ -61,7 +64,7 @@ class RequestIdMiddleware extends SarusMiddleware {
 
   final String Function()? _generator;
 
-  static final Random _random = Random.secure();
+  static const Uuid _uuid = Uuid();
 
   @override
   Future<Response> handle(Request request, NextHandler next) async {
@@ -71,19 +74,11 @@ class RequestIdMiddleware extends SarusMiddleware {
             incoming.isNotEmpty &&
             incoming.length <= maxLength)
         ? incoming
-        : (_generator ?? _generateId)();
+        : (_generator ?? _uuid.v4)();
 
     request.set<RequestId>(RequestId(id));
     final response = await next(request);
     return response.copyWith(headers: {headerName: id});
-  }
-
-  static String _generateId() {
-    final buffer = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      buffer.write(_random.nextInt(256).toRadixString(16).padLeft(2, '0'));
-    }
-    return buffer.toString();
   }
 }
 

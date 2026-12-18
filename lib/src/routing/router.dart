@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:http_methods/http_methods.dart';
+import 'package:meta/meta.dart';
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/http/request.dart';
@@ -23,6 +25,7 @@ const List<String> _allStandardMethods = [
 typedef RouteHandler = FutureOr<Response> Function(Request request);
 
 /// Result of matching an incoming HTTP request against compiled routes.
+@immutable
 final class RouteMatch {
   /// Creates a matched [RouteMatch] with [handler], [params], and [remaining].
   const new({
@@ -143,6 +146,13 @@ class SarusRouter {
     final normalized = method.trim().toUpperCase();
     if (normalized.isEmpty) {
       throw ArgumentError.value(method, 'method', 'Method cannot be empty.');
+    }
+    if (normalized != 'ALL' && !isHttpMethod(normalized)) {
+      throw ArgumentError.value(
+        method,
+        'method',
+        'Invalid HTTP method "$method".',
+      );
     }
     _directRoutes.add(
       _RouteDefinition(

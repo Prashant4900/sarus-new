@@ -3,12 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:async/async.dart';
+import 'package:http_parser/http_parser.dart';
+import 'package:meta/meta.dart';
+import 'package:mime/mime.dart';
 import 'package:sarus/src/http/http_exception.dart';
 
 /// An uploaded file parsed from a `multipart/form-data` request.
+@immutable
 class UploadedFile {
   /// Creates an [UploadedFile] backed by raw bytes.
-  new({
+  const new({
     required this.name,
     required this.filename,
     required this.contentType,
@@ -50,6 +55,7 @@ class UploadedFile {
 
 /// Parsed fields and files from `application/x-www-form-urlencoded` or
 /// `multipart/form-data` request bodies.
+@immutable
 class FormData with MapMixin<String, String> {
   /// Creates a [FormData] container.
   new({
@@ -104,28 +110,29 @@ class FormData with MapMixin<String, String> {
   }
 }
 
-/// Parses an HTTP request body into [FormData].
+/// Parses an HTTP request body into [FormData] using `package:http_parser` and
+/// `package:mime`.
 ///
 /// Supports `application/x-www-form-urlencoded` and `multipart/form-data`.
 /// Throws [BadRequestException] when the `Content-Type` or payload is invalid.
-FormData parseFormDataBytes({
+Future<FormData> parseFormDataBytes({
   required String? contentTypeHeader,
   required Uint8List bytes,
-}) {
+}) async {
   if (contentTypeHeader == null || contentTypeHeader.trim().isEmpty) {
     throw const BadRequestException(
       'Missing Content-Type header for form data.',
     );
   }
 
-  final ContentType contentType;
+  final MediaType mediaType;
   try {
-    contentType = ContentType.parse(contentTypeHeader);
+    mediaType = MediaType.parse(contentTypeHeader);
   } on FormatException {
     throw const BadRequestException('Invalid Content-Type header.');
   }
 
-  if (contentType.mimeType == 'application/x-www-form-urlencoded') {
+  if (mediaType.mimeType == 'application/x-www-form-urlencoded') {
     final String bodyText;
     try {
       bodyText = utf8.decode(bytes);
@@ -135,17 +142,16 @@ FormData parseFormDataBytes({
     return _parseUrlEncoded(bodyText);
   }
 
-  if (contentType.mimeType == 'multipart/form-data') {
-    final rawBoundary = contentType.parameters['boundary'];
-    final boundary = _unquote(rawBoundary)?.trim();
+  if (mediaType.mimeType == 'multipart/form-data') {
+    final boundary = mediaType.parameters['boundary']?.trim();
     if (boundary == null || boundary.isEmpty) {
       throw const BadRequestException('Missing multipart boundary.');
     }
-    return _parseMultipart(bytes, boundary);
+    return await _parseMultipart(bytes, boundary);
   }
 
   throw BadRequestException(
-    'Unsupported form Content-Type "${contentType.mimeType}".',
+    'Unsupported form Content-Type "${mediaType.mimeType}".',
   );
 }
 
@@ -172,67 +178,28 @@ FormData _parseUrlEncoded(String body) {
   return FormData(fields: fields, fieldValues: fieldValues);
 }
 
-FormData _parseMultipart(Uint8List data, String boundary) {
-  final delimiter = utf8.encode('--$boundary');
-  var cursor = _indexOfBytes(data, delimiter, 0);
-  if (cursor == -1) {
-    throw const BadRequestException('Malformed multipart body.');
-  }
-
+Future<FormData> _parseMultipart(Uint8List data, String boundary) async {
   final fields = <String, String>{};
   final fieldValues = <String, List<String>>{};
   final files = <String, UploadedFile>{};
   final fileValues = <String, List<UploadedFile>>{};
 
-  while (cursor != -1) {
-    cursor += delimiter.length;
-
-    // Closing boundary marker `--<boundary>--`.
-    if (cursor + 1 < data.length &&
-        data[cursor] == 0x2d &&
-        data[cursor + 1] == 0x2d) {
-      break;
+  final parts = MimeMultipartTransformer(boundary)
+      .bind(Stream<List<int>>.value(data));
+  try {
+    await for (final part in parts) {
+      final partBytes = await collectBytes(part);
+      _recordPart(
+        headers: part.headers,
+        partBytes: partBytes,
+        fields: fields,
+        fieldValues: fieldValues,
+        files: files,
+        fileValues: fileValues,
+      );
     }
-
-    cursor = _skipBoundaryLineEnding(data, cursor);
-    if (cursor >= data.length) {
-      break;
-    }
-
-    final (headerEnd, separatorLength) = _findHeaderSeparator(data, cursor);
-    if (headerEnd == -1) {
-      throw const BadRequestException('Malformed multipart part headers.');
-    }
-
-    final headerBytes = data.sublist(cursor, headerEnd);
-    final partHeaders = _parsePartHeaders(headerBytes);
-    final bodyStart = headerEnd + separatorLength;
-
-    final nextDelimiter = _indexOfBytes(data, delimiter, bodyStart);
-    if (nextDelimiter == -1) {
-      throw const BadRequestException('Unterminated multipart boundary.');
-    }
-
-    var bodyEnd = nextDelimiter;
-    if (bodyEnd >= 2 &&
-        data[bodyEnd - 2] == 0x0d &&
-        data[bodyEnd - 1] == 0x0a) {
-      bodyEnd -= 2;
-    } else if (bodyEnd >= 1 && data[bodyEnd - 1] == 0x0a) {
-      bodyEnd -= 1;
-    }
-
-    final partBytes = Uint8List.fromList(data.sublist(bodyStart, bodyEnd));
-    _recordPart(
-      headers: partHeaders,
-      partBytes: partBytes,
-      fields: fields,
-      fieldValues: fieldValues,
-      files: files,
-      fileValues: fileValues,
-    );
-
-    cursor = nextDelimiter;
+  } on MimeMultipartException {
+    throw const BadRequestException('Malformed multipart body.');
   }
 
   return FormData(
@@ -251,19 +218,27 @@ void _recordPart({
   required Map<String, UploadedFile> files,
   required Map<String, List<UploadedFile>> fileValues,
 }) {
-  final disposition = headers['content-disposition'];
-  if (disposition == null ||
-      !disposition.toLowerCase().startsWith('form-data')) {
+  final rawDisposition = headers['content-disposition'];
+  if (rawDisposition == null) {
     return;
   }
 
-  final params = _parseDispositionParams(disposition);
-  final name = params['name'];
+  final HeaderValue disposition;
+  try {
+    disposition = HeaderValue.parse(rawDisposition);
+  } on FormatException {
+    throw const BadRequestException('Invalid Content-Disposition header.');
+  }
+  if (disposition.value.toLowerCase() != 'form-data') {
+    return;
+  }
+
+  final name = disposition.parameters['name'];
   if (name == null || name.isEmpty) {
     return;
   }
 
-  final filename = params['filename'];
+  final filename = disposition.parameters['filename'];
   if (filename != null) {
     final rawType = headers['content-type'] ?? ContentType.binary.toString();
     final ContentType partType;
@@ -292,102 +267,4 @@ void _recordPart({
   }
   fields[name] = value;
   fieldValues.putIfAbsent(name, () => []).add(value);
-}
-
-Map<String, String> _parsePartHeaders(List<int> bytes) {
-  final String raw;
-  try {
-    raw = utf8.decode(bytes);
-  } on FormatException {
-    throw const BadRequestException('Invalid UTF-8 multipart headers.');
-  }
-
-  final headers = <String, String>{};
-  for (final line in raw.split(RegExp(r'\r?\n'))) {
-    final colon = line.indexOf(':');
-    if (colon <= 0) {
-      continue;
-    }
-    final key = line.substring(0, colon).trim().toLowerCase();
-    final value = line.substring(colon + 1).trim();
-    headers[key] = value;
-  }
-  return headers;
-}
-
-final _dispositionParamPattern = RegExp(
-  r';\s*([a-zA-Z0-9_-]+)=("(?:\\.|[^"])*"|[^;\s]*)',
-);
-
-Map<String, String> _parseDispositionParams(String header) {
-  final params = <String, String>{};
-  for (final match in _dispositionParamPattern.allMatches(header)) {
-    final key = match.group(1)!.toLowerCase();
-    final value = _unquote(match.group(2)) ?? '';
-    params[key] = value;
-  }
-  return params;
-}
-
-String? _unquote(String? value) {
-  if (value == null) {
-    return null;
-  }
-  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
-    return value
-        .substring(1, value.length - 1)
-        .replaceAll(r'\"', '"')
-        .replaceAll(r'\\', r'\');
-  }
-  return value;
-}
-
-int _skipBoundaryLineEnding(Uint8List data, int index) {
-  var cursor = index;
-  while (cursor < data.length &&
-      (data[cursor] == 0x20 || data[cursor] == 0x09)) {
-    cursor++;
-  }
-  if (cursor + 1 < data.length &&
-      data[cursor] == 0x0d &&
-      data[cursor + 1] == 0x0a) {
-    return cursor + 2;
-  }
-  if (cursor < data.length && data[cursor] == 0x0a) {
-    return cursor + 1;
-  }
-  return cursor;
-}
-
-(int, int) _findHeaderSeparator(Uint8List data, int start) {
-  for (var i = start; i < data.length; i++) {
-    if (i + 3 < data.length &&
-        data[i] == 0x0d &&
-        data[i + 1] == 0x0a &&
-        data[i + 2] == 0x0d &&
-        data[i + 3] == 0x0a) {
-      return (i, 4);
-    }
-    if (i + 1 < data.length && data[i] == 0x0a && data[i + 1] == 0x0a) {
-      return (i, 2);
-    }
-  }
-  return (-1, 0);
-}
-
-int _indexOfBytes(Uint8List haystack, List<int> needle, int start) {
-  final limit = haystack.length - needle.length;
-  for (var i = start; i <= limit; i++) {
-    var matched = true;
-    for (var j = 0; j < needle.length; j++) {
-      if (haystack[i + j] != needle[j]) {
-        matched = false;
-        break;
-      }
-    }
-    if (matched) {
-      return i;
-    }
-  }
-  return -1;
 }

@@ -1,14 +1,17 @@
 import 'dart:async';
-import 'dart:io' hide HttpException;
-import 'dart:io' as io show HttpException;
+import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
+import 'package:convert/convert.dart';
+import 'package:http_parser/http_parser.dart';
+import 'package:mime/mime.dart';
+import 'package:path/path.dart' as p;
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/request.dart';
 import 'package:sarus/src/http/response.dart';
 import 'package:sarus/src/routing/router.dart';
-import 'package:sarus/src/static/mime_types.dart';
+
+final MimeTypeResolver _defaultMimeTypeResolver = MimeTypeResolver();
 
 /// Creates a [RouteHandler] that serves static files safely from [rootPath].
 ///
@@ -27,8 +30,8 @@ import 'package:sarus/src/static/mime_types.dart';
 ///   other than `GET` and `HEAD`.
 ///
 /// Caching and routing features:
-/// - Resolves MIME types via [contentTypeResolver] (defaults to
-///   [lookupMimeType]) and optionally sniffs leading bytes when
+/// - Resolves MIME types via [contentTypeResolver] (defaults to `package:mime`
+///   [MimeTypeResolver]) and optionally sniffs leading header bytes when
 ///   [useHeaderBytesForContentType] is `true`.
 /// - Emits `Last-Modified`, `ETag` (customizable via [generateETag]; return
 ///   `null` to disable), and `Cache-Control: public, max-age=...` when [maxAge]
@@ -46,7 +49,7 @@ RouteHandler createStaticHandler(
   String? spaFallback,
   bool serveFilesOutsidePath = false,
   bool useHeaderBytesForContentType = false,
-  MimeTypeLookup? contentTypeResolver,
+  MimeTypeResolver? contentTypeResolver,
   FutureOr<String?> Function(File file, FileStat stat)? generateETag,
   Duration? maxAge,
 }) {
@@ -61,7 +64,10 @@ RouteHandler createStaticHandler(
   if (maxAge != null && maxAge.isNegative) {
     throw ArgumentError.value(maxAge, 'maxAge', 'Must be non-negative.');
   }
-  if (defaultDocument != null && !_isValidFileName(defaultDocument)) {
+  if (defaultDocument != null &&
+      (defaultDocument.isEmpty ||
+          defaultDocument != p.basename(defaultDocument) ||
+          !_isValidSegment(defaultDocument))) {
     throw ArgumentError.value(
       defaultDocument,
       'defaultDocument',
@@ -72,10 +78,8 @@ RouteHandler createStaticHandler(
   final fallbackSegments = spaFallback == null
       ? null
       : _validateRelativeFileSegments(spaFallback, 'spaFallback');
-  final resolvedRoot = _stripTrailingSeparator(
-    rootDir.resolveSymbolicLinksSync(),
-  );
-  final mimeResolver = contentTypeResolver ?? lookupMimeType;
+  final resolvedRoot = rootDir.resolveSymbolicLinksSync();
+  final mimeResolver = contentTypeResolver ?? _defaultMimeTypeResolver;
   final eTagGenerator = generateETag ?? _defaultETag;
 
   return (Request request) async {
@@ -91,8 +95,9 @@ RouteHandler createStaticHandler(
       return Response.notFound();
     }
 
-    final candidatePath = _joinUnder(resolvedRoot, segments);
-    if (!_isWithinOrEqual(resolvedRoot, candidatePath)) {
+    final candidatePath = p.joinAll([resolvedRoot, ...segments]);
+    if (!p.isWithin(resolvedRoot, candidatePath) &&
+        !p.equals(resolvedRoot, candidatePath)) {
       return Response.notFound();
     }
 
@@ -107,7 +112,7 @@ RouteHandler createStaticHandler(
     } else if (stat.type == FileSystemEntityType.directory) {
       matchedDirectory = true;
       if (defaultDocument != null) {
-        final indexPath = _joinUnder(candidatePath, [defaultDocument]);
+        final indexPath = p.join(candidatePath, defaultDocument);
         final indexStat = await FileStat.stat(indexPath);
         if (indexStat.type == FileSystemEntityType.file) {
           fileFound = File(indexPath);
@@ -117,7 +122,7 @@ RouteHandler createStaticHandler(
     }
 
     if (fileFound == null && fallbackSegments != null) {
-      final fallbackPath = _joinUnder(resolvedRoot, fallbackSegments);
+      final fallbackPath = p.joinAll([resolvedRoot, ...fallbackSegments]);
       final fallbackStat = await FileStat.stat(fallbackPath);
       if (fallbackStat.type == FileSystemEntityType.file) {
         fileFound = File(fallbackPath);
@@ -137,7 +142,7 @@ RouteHandler createStaticHandler(
       } on FileSystemException {
         return Response.notFound();
       }
-      if (!_isWithin(resolvedRoot, realFilePath)) {
+      if (!p.isWithin(resolvedRoot, realFilePath)) {
         return Response.notFound();
       }
     }
@@ -162,14 +167,14 @@ Future<Response> _serveFile({
   required Request request,
   required File file,
   required FileStat stat,
-  required MimeTypeLookup mimeResolver,
+  required MimeTypeResolver mimeResolver,
   required bool useHeaderBytes,
   required FutureOr<String?> Function(File file, FileStat stat) generateETag,
   required Duration? maxAge,
 }) async {
   final etag = await generateETag(file, stat);
   final cacheHeaders = <String, Object>{
-    HttpHeaders.lastModifiedHeader: HttpDate.format(stat.modified.toUtc()),
+    HttpHeaders.lastModifiedHeader: formatHttpDate(stat.modified.toUtc()),
     HttpHeaders.etagHeader: ?etag,
     if (maxAge != null)
       HttpHeaders.cacheControlHeader: 'public, max-age=${maxAge.inSeconds}',
@@ -183,9 +188,9 @@ Future<Response> _serveFile({
   }
 
   final headerBytes = useHeaderBytes
-      ? await _readHeaderBytes(file, stat)
+      ? await _readHeaderBytes(file, stat, mimeResolver.magicNumbersMaxLength)
       : null;
-  final mimeType = mimeResolver(file.path, headerBytes: headerBytes);
+  final mimeType = mimeResolver.lookup(file.path, headerBytes: headerBytes);
   final headers = <String, Object>{
     ...cacheHeaders,
     HttpHeaders.contentTypeHeader: ?mimeType,
@@ -202,14 +207,18 @@ Future<Response> _serveFile({
   );
 }
 
-Future<List<int>> _readHeaderBytes(File file, FileStat stat) async {
-  final length = math.min(maxMimeHeaderBytes, stat.size);
+Future<List<int>> _readHeaderBytes(
+  File file,
+  FileStat stat,
+  int maxLength,
+) async {
+  final length = math.min(maxLength, stat.size);
   if (length <= 0) {
     return const [];
   }
-  final builder = BytesBuilder(copy: false);
-  await file.openRead(0, length).forEach(builder.add);
-  return builder.takeBytes();
+  final byteSink = ByteAccumulatorSink();
+  await file.openRead(0, length).forEach(byteSink.add);
+  return byteSink.bytes;
 }
 
 bool _isNotModified(
@@ -244,9 +253,7 @@ bool _isNotModified(
 
   final DateTime since;
   try {
-    since = HttpDate.parse(ifModifiedSinceHeader.trim()).toUtc();
-  } on io.HttpException {
-    return false;
+    since = parseHttpDate(ifModifiedSinceHeader.trim()).toUtc();
   } on FormatException {
     return false;
   }
@@ -291,7 +298,7 @@ List<String>? _extractDecodedSegments(Request request) {
 }
 
 List<String> _validateRelativeFileSegments(String path, String name) {
-  final segments = path.split('/').where((s) => s.isNotEmpty).toList();
+  final segments = p.posix.split(path).where((s) => s.isNotEmpty).toList();
   if (path.startsWith('/') ||
       path.startsWith(r'\') ||
       segments.isEmpty ||
@@ -303,10 +310,6 @@ List<String> _validateRelativeFileSegments(String path, String name) {
     );
   }
   return segments;
-}
-
-bool _isValidFileName(String name) {
-  return name.isNotEmpty && _isValidSegment(name);
 }
 
 bool _isValidSegment(String segment) {
@@ -321,53 +324,10 @@ bool _isValidSegment(String segment) {
       segment.contains('\x00')) {
     return false;
   }
-  if (Platform.isWindows && segment.contains(':')) {
+  if (p.style == p.Style.windows && segment.contains(':')) {
     return false;
   }
   return true;
-}
-
-String _stripTrailingSeparator(String path) {
-  final sep = Platform.pathSeparator;
-  var result = path;
-  while (result.length > 1 && result.endsWith(sep)) {
-    if (Platform.isWindows && result.length == 3 && result[1] == ':') {
-      break;
-    }
-    result = result.substring(0, result.length - 1);
-  }
-  return result;
-}
-
-String _joinUnder(String base, List<String> segments) {
-  if (segments.isEmpty) {
-    return base;
-  }
-  final sep = Platform.pathSeparator;
-  final cleanBase = _stripTrailingSeparator(base);
-  final suffix = segments.join(sep);
-  return cleanBase.endsWith(sep)
-      ? '$cleanBase$suffix'
-      : '$cleanBase$sep$suffix';
-}
-
-bool _isWithin(String root, String candidate) {
-  final normRoot = _normalizeForCompare(root);
-  final normCandidate = _normalizeForCompare(candidate);
-  final sep = Platform.pathSeparator;
-  final prefix = normRoot.endsWith(sep) ? normRoot : '$normRoot$sep';
-  return normCandidate.startsWith(prefix);
-}
-
-bool _isWithinOrEqual(String root, String candidate) {
-  final normRoot = _normalizeForCompare(root);
-  final normCandidate = _normalizeForCompare(candidate);
-  return normCandidate == normRoot || _isWithin(root, candidate);
-}
-
-String _normalizeForCompare(String path) {
-  final stripped = _stripTrailingSeparator(path);
-  return Platform.isWindows ? stripped.toLowerCase() : stripped;
 }
 
 Response _trailingSlashRedirect(Uri uri) {

@@ -5,19 +5,24 @@ import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/request.dart';
 import 'package:sarus/src/http/response.dart';
 import 'package:sarus/src/routing/router.dart';
+import 'package:stream_channel/stream_channel.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
-/// Callback invoked once an HTTP request has been upgraded to a [WebSocket].
+/// Callback invoked once an HTTP request has been upgraded to a
+/// [WebSocketChannel].
 ///
 /// The negotiated subprotocol is passed as `protocol` (or `null` when none was
 /// negotiated).
 typedef WebSocketConnectionHandler = FutureOr<void> Function(
-  WebSocket socket,
+  WebSocketChannel channel,
   String? protocol,
 );
 
 /// Callback invoked once an HTTP connection has been hijacked into a raw
-/// [Socket].
-typedef HijackHandler = FutureOr<void> Function(Socket socket);
+/// [StreamChannel].
+typedef HijackHandler = FutureOr<void> Function(
+  StreamChannel<List<int>> channel,
+);
 
 /// Creates a [RouteHandler] that validates and upgrades incoming HTTP requests
 /// to WebSocket connections using `dart:io`'s [WebSocketTransformer].
@@ -32,10 +37,10 @@ typedef HijackHandler = FutureOr<void> Function(Socket socket);
 ///   Requests without an `Origin` header (non-browser clients) are permitted.
 /// - Negotiates the first client-requested subprotocol also listed in
 ///   [protocols], passing `null` when none match.
-/// - Applies [pingInterval] to the upgraded [WebSocket] when provided.
+/// - Applies [pingInterval] to the upgraded WebSocket when provided.
 ///
-/// Active upgraded sockets are tracked by `SarusServer` and closed with status
-/// `1001 Going Away` during server shutdown.
+/// Active upgraded connections are tracked by `SarusServer` and closed with
+/// status `1001 Going Away` during server shutdown.
 RouteHandler webSocketHandler(
   WebSocketConnectionHandler onConnection, {
   Iterable<String>? protocols,

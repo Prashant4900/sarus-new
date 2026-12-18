@@ -210,8 +210,12 @@ void main() {
         app.boundPort,
         '/id',
       );
+      final uuidV4 = RegExp(
+        '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-'
+        r'[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
       expect(idStatus, HttpStatus.ok);
-      expect(idBody, hasLength(32));
+      expect(idBody, matches(uuidV4));
       expect(idHeaders.value('x-request-id'), idBody);
       expect(idHeaders.value('x-powered-by'), 'Sarus');
       expect(idHeaders.value('x-content-type-options'), 'nosniff');
@@ -243,7 +247,7 @@ void main() {
         '/id',
         headers: {'X-Request-Id': 'x' * 200},
       );
-      expect(replacedBody, hasLength(32));
+      expect(replacedBody, matches(uuidV4));
 
       // Handler-supplied header wins over SecurityHeadersMiddleware default.
       final (_, _, customFrameHeaders) = await _request(

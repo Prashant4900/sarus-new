@@ -125,7 +125,7 @@ void main() {
       expect(body, 'console.log(1);');
       expect(
         getRes.headers.value(HttpHeaders.contentTypeHeader),
-        contains('application/javascript'),
+        contains('text/javascript'),
       );
       expect(
         getRes.headers.value(HttpHeaders.cacheControlHeader),
