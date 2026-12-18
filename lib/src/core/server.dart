@@ -65,6 +65,38 @@ class SarusServer {
   final SarusLogger _logger;
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _subscription;
+  final Set<WebSocket> _webSockets = {};
+  final Set<Socket> _hijackedSockets = {};
+
+  /// Number of active upgraded WebSocket connections tracked by this server.
+  int get activeWebSocketCount => _webSockets.length;
+
+  /// Number of active hijacked raw TCP sockets tracked by this server.
+  int get activeHijackedSocketCount => _hijackedSockets.length;
+
+  /// Registers an upgraded [WebSocket] so [stop] sends a `1001 Going Away`
+  /// close frame during shutdown.
+  void trackWebSocket(WebSocket socket) {
+    if (_webSockets.add(socket)) {
+      unawaited(
+        socket.done
+            .then((_) {}, onError: (_) {})
+            .whenComplete(() => _webSockets.remove(socket)),
+      );
+    }
+  }
+
+  /// Registers a hijacked raw [Socket] so [stop] closes (or destroys) it during
+  /// shutdown.
+  void trackSocket(Socket socket) {
+    if (_hijackedSockets.add(socket)) {
+      unawaited(
+        socket.done
+            .then((_) {}, onError: (_) {})
+            .whenComplete(() => _hijackedSockets.remove(socket)),
+      );
+    }
+  }
 
   /// The configured port, or the actual bound port while [isRunning] is `true`.
   int get port => _server?.port ?? _port;
@@ -148,11 +180,13 @@ class SarusServer {
     );
   }
 
-  /// Stops listening for new requests and closes the underlying [HttpServer].
+  /// Stops listening for new requests, closes tracked WebSockets and hijacked
+  /// sockets, and shuts down the underlying [HttpServer].
   ///
-  /// When [force] is `true`, active connections are closed immediately. When
-  /// [grace] is provided and `force` is `false`, waits up to [grace] for
-  /// in-flight connections to finish before forcing closure.
+  /// When [force] is `true`, active connections and hijacked sockets are closed
+  /// immediately. When [grace] is provided and `force` is `false`, waits up to
+  /// [grace] for in-flight connections and close handshakes to finish before
+  /// forcing closure.
   Future<void> stop({bool force = false, Duration? grace}) async {
     final server = _server;
     if (server == null) {
@@ -163,16 +197,57 @@ class SarusServer {
     await _subscription?.cancel();
     _subscription = null;
 
-    if (force || grace == null) {
-      await server.close(force: force);
+    if (force) {
+      await _forceCloseConnections(server);
+      return;
+    }
+
+    final closeAll = _gracefulCloseConnections(server);
+    if (grace == null) {
+      await closeAll;
       return;
     }
 
     try {
-      await server.close().timeout(grace);
+      await closeAll.timeout(grace);
     } on TimeoutException {
-      await server.close(force: true);
+      await _forceCloseConnections(server);
     }
+  }
+
+  Future<void> _gracefulCloseConnections(HttpServer server) async {
+    final pending = <Future<void>>[
+      for (final ws in _webSockets.toList())
+        _ignoreErrors(
+          ws.close(WebSocketStatus.goingAway, 'Server shutting down'),
+        ),
+      for (final socket in _hijackedSockets.toList())
+        _ignoreErrors(socket.close()),
+      _ignoreErrors(server.close()),
+    ];
+    await Future.wait(pending);
+  }
+
+  Future<void> _forceCloseConnections(HttpServer server) async {
+    for (final ws in _webSockets.toList()) {
+      unawaited(
+        _ignoreErrors(
+          ws.close(WebSocketStatus.goingAway, 'Server shutting down'),
+        ),
+      );
+    }
+    for (final socket in _hijackedSockets.toList()) {
+      try {
+        socket.destroy();
+      } on Object {
+        // Socket may already be destroyed.
+      }
+    }
+    await server.close(force: true);
+  }
+
+  static Future<void> _ignoreErrors(Future<dynamic> future) {
+    return future.then<void>((_) {}, onError: (_) {});
   }
 
   Future<void> _handleRequest(HttpRequest request) async {

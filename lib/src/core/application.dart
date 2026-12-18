@@ -118,7 +118,16 @@ abstract class SarusApplication {
       try {
         final match = _compiledRouter?.match(req.method, req.uri.path);
         if (match != null && !match.isMethodNotAllowed) {
-          response = await match.handler(req.withParams(match.params));
+          response = await match.handler(
+            req.withParams(match.params, remaining: match.remaining),
+          );
+          if (response.isUpgraded && req.method == 'HEAD') {
+            response = const MethodNotAllowedException(
+              'Method Not Allowed',
+              null,
+              ['GET'],
+            ).toResponse();
+          }
         } else if (corsConfig != null && req.method == 'OPTIONS') {
           final fallback = composeMiddlewares(
             middlewares,
@@ -158,6 +167,22 @@ abstract class SarusApplication {
         : dispatch(request);
 
     final response = await pipeline;
+    if (response.isUpgraded) {
+      await response.performUpgrade(
+        rawRequest,
+        onWebSocket: _server?.trackWebSocket,
+        onSocket: _server?.trackSocket,
+        onError: (error, stackTrace) {
+          logger.error(
+            'Unhandled error in upgraded connection '
+            '${request.method} ${request.uri}',
+            error,
+            stackTrace,
+          );
+        },
+      );
+      return;
+    }
     await response.writeTo(
       rawRequest.response,
       isHeadRequest: request.method == 'HEAD',
@@ -200,8 +225,14 @@ abstract class SarusApplication {
       autoCompress: autoCompress,
       poweredByHeader: poweredByHeader,
     );
-    await server.start();
     _server = server;
+    try {
+      await server.start();
+    } on Object {
+      _server = null;
+      _compiledRouter = null;
+      rethrow;
+    }
     return server;
   }
 

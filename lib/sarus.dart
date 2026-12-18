@@ -10,11 +10,15 @@
 /// @docImport 'src/core/core.dart';
 /// @docImport 'src/http/http.dart';
 /// @docImport 'src/logging/logging.dart';
+/// @docImport 'src/realtime/realtime.dart';
 /// @docImport 'src/routing/routing.dart';
+/// @docImport 'src/static/static.dart';
 library;
 
 export 'src/config/config.dart';
 export 'src/core/core.dart';
 export 'src/http/http.dart';
 export 'src/logging/logging.dart';
+export 'src/realtime/realtime.dart';
 export 'src/routing/routing.dart';
+export 'src/static/static.dart';

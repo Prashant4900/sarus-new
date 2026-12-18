@@ -18,6 +18,7 @@ class Request {
   new(
     this.raw, {
     Map<String, String> params = const {},
+    List<String>? remaining,
     Map<Type, Object>? locals,
     this.maxBodyBytes = defaultMaxBodyBytes,
     this._uriOverride,
@@ -25,6 +26,7 @@ class Request {
     this._headersOverride,
     this._preloadedBytes,
   }) : params = Map.unmodifiable(params),
+       _remaining = remaining == null ? null : List.unmodifiable(remaining),
        _locals = locals ?? {};
 
   /// Default maximum request body size (`10 MB`).
@@ -40,11 +42,19 @@ class Request {
   /// [json], or [formData], or `null` for unlimited.
   final int? maxBodyBytes;
 
+  final List<String>? _remaining;
   final Map<Type, Object> _locals;
   final Uri? _uriOverride;
   final String? _methodOverride;
   final Map<String, List<String>>? _headersOverride;
   final Uint8List? _preloadedBytes;
+
+  /// Trailing path segments captured by a catch-all (`**` / `*name`) route.
+  List<String> get remaining => _remaining ?? const [];
+
+  /// Whether this request was populated with catch-all route segments
+  /// (including an empty list when matched at the catch-all prefix itself).
+  bool get hasRemaining => _remaining != null;
 
   Completer<Uint8List>? _bytesCompleter;
   HttpConnectionInfo? _cachedConnectionInfo;
@@ -381,16 +391,18 @@ class Request {
     );
   }
 
-  /// Returns a view of this request with matched route [newParams], preserving
-  /// cached body, limits, overrides, and request locals.
-  Request withParams(Map<String, String> newParams) {
-    return copyWith(params: newParams);
+  /// Returns a view of this request with matched route [newParams] and optional
+  /// catch-all [remaining] segments, preserving cached body, limits, overrides,
+  /// and request locals.
+  Request withParams(Map<String, String> newParams, {List<String>? remaining}) {
+    return copyWith(params: newParams, remaining: remaining);
   }
 
   /// Returns a copy of this request with optional overrides, sharing cached
   /// body state and request-scoped locals.
   Request copyWith({
     Map<String, String>? params,
+    List<String>? remaining,
     Uri? uri,
     String? method,
     Map<String, List<String>>? headers,
@@ -400,6 +412,7 @@ class Request {
     return Request(
         raw,
         params: params ?? this.params,
+        remaining: remaining ?? _remaining,
         locals: _locals,
         maxBodyBytes: maxBodyBytes ?? this.maxBodyBytes,
         uriOverride: uri ?? _uriOverride,

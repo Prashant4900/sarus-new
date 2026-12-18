@@ -6,6 +6,29 @@ import 'dart:typed_data';
 
 const Object _unset = Object();
 
+const Set<String> _reservedUpgradeHeaders = {
+  'connection',
+  'content-length',
+  'content-type',
+  'sec-websocket-accept',
+  'sec-websocket-extensions',
+  'sec-websocket-key',
+  'sec-websocket-protocol',
+  'sec-websocket-version',
+  'transfer-encoding',
+  'upgrade',
+};
+
+/// Callback invoked by [Response.performUpgrade] to take ownership of an
+/// incoming [HttpRequest] for WebSocket upgrades or raw socket hijacking.
+typedef ResponseUpgradeAction = Future<void> Function(
+  HttpRequest rawRequest, {
+  required Map<String, List<String>> headers,
+  void Function(WebSocket socket)? onWebSocket,
+  void Function(Socket socket)? onSocket,
+  void Function(Object error, StackTrace stackTrace)? onError,
+});
+
 /// An HTTP response returned by route handlers and middlewares.
 ///
 /// Supports string, JSON, HTML, byte array, streamed, and redirect responses,
@@ -24,6 +47,7 @@ class Response {
   }) : _stringBody = body,
        _bytes = null,
        _stream = null,
+       _upgrade = null,
        _encoding = utf8,
        _rawHeaders = headers,
        _normalizedHeaders = null,
@@ -35,6 +59,7 @@ class Response {
     this._stringBody,
     this._bytes,
     this._stream,
+    this._upgrade,
     this._encoding = utf8,
     this.contentType,
     this.cookies = const [],
@@ -210,12 +235,109 @@ class Response {
   }) : _stringBody = null,
        _bytes = null,
        _stream = null,
+       _upgrade = null,
        _encoding = utf8,
        _rawHeaders = headers,
        _normalizedHeaders = null,
        contentType = null,
        bufferOutput = true,
        contentLength = null;
+
+  /// Creates an upgraded `101 Switching Protocols` response that upgrades the
+  /// underlying `dart:io` connection via [WebSocketTransformer.upgrade].
+  ///
+  /// The negotiated subprotocol is passed to [onConnection] (or `null` if none
+  /// was negotiated). Active sockets are registered with `SarusServer` for
+  /// graceful shutdown when `onWebSocket` is provided by the server runtime.
+  factory webSocket(
+    FutureOr<void> Function(WebSocket socket, String? protocol) onConnection, {
+    String? protocol,
+    Duration? pingInterval,
+    CompressionOptions compression = CompressionOptions.compressionOff,
+    Map<String, Object> headers = const {},
+  }) {
+    Future<void> upgrade(
+      HttpRequest rawRequest, {
+      required Map<String, List<String>> headers,
+      void Function(WebSocket socket)? onWebSocket,
+      void Function(Socket socket)? onSocket,
+      void Function(Object error, StackTrace stackTrace)? onError,
+    }) async {
+      headers.forEach((name, values) {
+        if (_reservedUpgradeHeaders.contains(name.toLowerCase())) {
+          return;
+        }
+        rawRequest.response.headers.removeAll(name);
+        for (final value in values) {
+          rawRequest.response.headers.add(name, value);
+        }
+      });
+
+      final socket = await WebSocketTransformer.upgrade(
+        rawRequest,
+        protocolSelector: protocol == null ? null : (_) => protocol,
+        compression: compression,
+      );
+      if (pingInterval != null) {
+        socket.pingInterval = pingInterval;
+      }
+      onWebSocket?.call(socket);
+      unawaited(
+        Future<void>.sync(() => onConnection(socket, protocol))
+            .catchError((Object error, StackTrace stackTrace) {
+              if (onError != null) {
+                onError(error, stackTrace);
+              } else {
+                Zone.current.handleUncaughtError(error, stackTrace);
+              }
+            }),
+      );
+    }
+
+    return Response._raw(
+      statusCode: HttpStatus.switchingProtocols,
+      headers: _normalizeHeaders(headers),
+      upgrade: upgrade,
+    );
+  }
+
+  /// Creates an upgraded response that detaches the raw TCP [Socket] via
+  /// `rawRequest.response.detachSocket(writeHeaders: false)` and transfers
+  /// ownership to [onHijack].
+  factory hijack(
+    FutureOr<void> Function(Socket socket) onHijack, {
+    int statusCode = HttpStatus.switchingProtocols,
+    Map<String, Object> headers = const {},
+  }) {
+    Future<void> upgrade(
+      HttpRequest rawRequest, {
+      required Map<String, List<String>> headers,
+      void Function(WebSocket socket)? onWebSocket,
+      void Function(Socket socket)? onSocket,
+      void Function(Object error, StackTrace stackTrace)? onError,
+    }) async {
+      final socket = await rawRequest.response.detachSocket(
+        writeHeaders: false,
+      );
+      onSocket?.call(socket);
+      unawaited(
+        Future<void>.sync(() => onHijack(socket))
+            .catchError((Object error, StackTrace stackTrace) {
+              if (onError != null) {
+                onError(error, stackTrace);
+              } else {
+                Zone.current.handleUncaughtError(error, stackTrace);
+              }
+            }),
+      );
+    }
+
+    return Response._raw(
+      statusCode: statusCode,
+      headers: _normalizeHeaders(headers),
+      upgrade: upgrade,
+    );
+  }
 
   /// HTTP status code for the response.
   final int statusCode;
@@ -235,9 +357,36 @@ class Response {
   final String? _stringBody;
   final Uint8List? _bytes;
   final Stream<List<int>>? _stream;
+  final ResponseUpgradeAction? _upgrade;
   final Encoding _encoding;
   final Map<String, Object> _rawHeaders;
   final Map<String, List<String>>? _normalizedHeaders;
+
+  /// Whether this response upgrades or hijacks the underlying connection
+  /// instead of writing a standard HTTP body via [writeTo].
+  bool get isUpgraded => _upgrade != null;
+
+  /// Executes the upgrade or hijack action attached to this response.
+  ///
+  /// Throws a [StateError] if [isUpgraded] is `false`.
+  Future<void> performUpgrade(
+    HttpRequest rawRequest, {
+    void Function(WebSocket socket)? onWebSocket,
+    void Function(Socket socket)? onSocket,
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) async {
+    final upgrade = _upgrade;
+    if (upgrade == null) {
+      throw StateError('Response does not represent a connection upgrade.');
+    }
+    await upgrade(
+      rawRequest,
+      headers: headersAll,
+      onWebSocket: onWebSocket,
+      onSocket: onSocket,
+      onError: onError,
+    );
+  }
 
   /// Original string body when constructed from string/JSON/text/HTML, or `null`.
   String? get body => _stringBody;
@@ -356,6 +505,7 @@ class Response {
       stringBody: nextStringBody,
       bytes: nextBytes,
       stream: nextStream,
+      upgrade: _upgrade,
       encoding: _encoding,
       contentType: nextContentType,
       cookies: cookies == null ? this.cookies : List.unmodifiable(cookies),
