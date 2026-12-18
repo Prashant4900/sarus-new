@@ -5,8 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:sarus_cli/src/env_generator.dart';
 
 /// Generates `lib/gen/env.g.dart` and `.env.example` from `sarus.yaml`.
-class GenEnvCommand extends Command<int> {
-  /// Creates a [GenEnvCommand] writing output to [stdoutSink].
+class EnvCommand extends Command<int> {
+  /// Creates an [EnvCommand] writing output to [stdoutSink].
   new({required StringSink stdoutSink}) : _stdout = stdoutSink {
     argParser.addOption(
       'directory',
@@ -19,7 +19,7 @@ class GenEnvCommand extends Command<int> {
   final StringSink _stdout;
 
   @override
-  String get name => 'gen-env';
+  String get name => 'env';
 
   @override
   String get description =>
@@ -38,13 +38,13 @@ class GenEnvCommand extends Command<int> {
         _stdout.writeln(
           'No "$configPath" found. '
           'Add sarus.yaml with an "env:" section or pass -d <dir> '
-          '(for example, "sarus gen-env -d example").',
+          '(for example, "sarus env -d example").',
         );
       } else {
         _stdout.writeln(
           'No "env" configuration found in "$configPath". '
           'Add an "env:" section or pass -d <dir> '
-          '(for example, "sarus gen-env -d example").',
+          '(for example, "sarus env -d example").',
         );
       }
       return 0;

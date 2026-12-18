@@ -49,7 +49,7 @@ void main() {
       expect(output, contains('create'));
       expect(output, contains('dev'));
       expect(output, contains('build'));
-      expect(output, contains('gen-env'));
+      expect(output, contains('env'));
       expect(output, contains('module'));
       expect(runner.commands.containsKey('serve'), isFalse);
     });
@@ -121,7 +121,7 @@ void main() {
           File('$outputDir/README.md').readAsStringSync(),
           allOf(
             contains('sarus dev'),
-            contains('sarus gen-env'),
+            contains('sarus env'),
             contains('sarus module'),
           ),
         );
@@ -183,9 +183,10 @@ void main() {
 
       expect(await runner.run(['build', '--help']), 0);
       final buildUsage = runner.commands['build']!.usage;
-      expect(buildUsage, contains('--precompiled'));
-      expect(buildUsage, contains('--target-arch'));
       expect(buildUsage, contains('--output'));
+      expect(buildUsage, contains('--target'));
+      expect(buildUsage, isNot(contains('--precompiled')));
+      expect(buildUsage, isNot(contains('--target-arch')));
 
       stderrBuffer.clear();
       expect(await runner.run(['build', '-d', 'nonexistent_dir_xyz']), 64);

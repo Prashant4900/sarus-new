@@ -5,4 +5,4 @@
 - Rich `Request`/`Response` primitives, multipart/urlencoded `FormData`, `CorsConfig`, `SarusEnv`, and built-in middlewares (`LoggingMiddleware`, `CorsMiddleware`, `RequestIdMiddleware`, `SecurityHeadersMiddleware`, `BodyLimitMiddleware`, `TimeoutMiddleware`).
 - Static file serving (`createStaticHandler`), WebSockets (`webSocketHandler` / `WebSocketChannel`), and raw socket hijacking (`Response.hijack` / `StreamChannel`).
 - In-memory testing utilities (`Request.test`, `SarusApplication.handle`, `SarusTestClient`).
-- Companion `sarus` CLI (`create`, `module`, `gen-env`, `dev`, `build`) and `sarus_lint` ruleset.
+- Companion `sarus` CLI (`create`, `module`, `env`, `dev`, `build`) and `sarus_lint` ruleset.

@@ -57,7 +57,7 @@ Built-in capabilities:
 - Real-time support via `webSocketHandler` (`WebSocketChannel`, origin CSRF checks, subprotocol negotiation, `pingInterval`) and `Response.hijack` (`StreamChannel`), tracked for graceful shutdown (`1001 Going Away` + `grace` timeout)
 - Fast in-memory testing via `Request.test`, `SarusApplication.handle`, and `SarusTestClient`
 - Production server options: TLS (`SecurityContext`), `shared` binding, `backlog`, `idleTimeout`, `autoCompress`, `poweredByHeader`, guarded-zone error isolation, `PORT` validation, and graceful `SIGINT`/`SIGTERM` shutdown
-- Companion `sarus` CLI (`create`, `module`, `gen-env`, `dev` watcher/restart, and Docker `build` bundles)
+- Companion `sarus` CLI (`create`, `module`, `env`, `dev` watcher/restart, and Docker `build` bundles)
 
 ## Development
 

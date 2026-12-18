@@ -105,9 +105,9 @@ abstract final class EnvGenerator {
     );
   }
 
-  /// Rewrites staged config inside a `--no-precompiled` [buildDirectory] for
-  /// production by removing `flavors`, setting `default: production`, and
-  /// regenerating `lib/gen/env.g.dart` and `.env.example`.
+  /// Rewrites staged config inside [buildDirectory] for production by removing
+  /// `flavors`, setting `default: production`, and regenerating
+  /// `lib/gen/env.g.dart` and `.env.example`.
   static Future<void> prepareProductionBuild(String buildDirectory) async {
     final loaded = _loadEnvSection(buildDirectory);
     if (loaded == null) {

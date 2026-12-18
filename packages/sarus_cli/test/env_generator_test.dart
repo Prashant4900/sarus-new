@@ -33,12 +33,12 @@ environment:
           stdoutSink: stdoutBuffer,
           stderrSink: StringBuffer(),
         );
-        expect(await runner.run(['gen-env', '-d', tempDir.path]), 0);
+        expect(await runner.run(['env', '-d', tempDir.path]), 0);
         expect(
           stdoutBuffer.toString(),
           contains('No "${tempDir.path}/sarus.yaml" found.'),
         );
-        expect(stdoutBuffer.toString(), contains('sarus gen-env -d example'));
+        expect(stdoutBuffer.toString(), contains('sarus env -d example'));
       },
     );
 
@@ -87,7 +87,7 @@ env:
         stderrSink: stderrBuffer,
       );
 
-      expect(await runner.run(['gen-env', '-d', tempDir.path]), 0);
+      expect(await runner.run(['env', '-d', tempDir.path]), 0);
       expect(stderrBuffer.toString(), isEmpty);
       expect(
         stdoutBuffer.toString(),
@@ -142,7 +142,7 @@ env:
 
       // Second run is idempotent and writes no files.
       stdoutBuffer.clear();
-      expect(await runner.run(['gen-env', '-d', tempDir.path]), 0);
+      expect(await runner.run(['env', '-d', tempDir.path]), 0);
       expect(stdoutBuffer.toString(), contains('Env files up to date'));
     });
 
@@ -163,19 +163,11 @@ env:
       default: 8080
 ''');
       await File('${tempDir.path}/bin/server.dart').create(recursive: true);
-      await File('${tempDir.path}/.dart_tool/package_config.json')
-          .create(recursive: true);
-      await File('${tempDir.path}/.dart_tool/package_config.json')
-          .writeAsString('{"configVersion":2,"packages":[]}');
 
       final stdoutBuffer = StringBuffer();
       final buildRunner = BuildRunner(
         workingDirectory: tempDir.path,
         stdoutSink: stdoutBuffer,
-        stderrSink: StringBuffer(),
-        processRunner: (_, _, {workingDirectory, environment}) async {
-          return ProcessResult(0, 0, '', '');
-        },
       );
 
       final result = await buildRunner.run();

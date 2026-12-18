@@ -6,7 +6,7 @@ export 'src/command_runner.dart';
 export 'src/commands/build_command.dart';
 export 'src/commands/create_command.dart';
 export 'src/commands/dev_command.dart';
-export 'src/commands/gen_env_command.dart';
+export 'src/commands/env_command.dart';
 export 'src/commands/module_command.dart';
 export 'src/dev_runner.dart';
 export 'src/env_generator.dart';

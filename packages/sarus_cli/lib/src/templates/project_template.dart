@@ -245,16 +245,14 @@ Built-in and starter endpoints:
 
 ## Environment & Modules
 
-- Declare allowlisted variables and flavors in `sarus.yaml` under `env` and regenerate `lib/gen/env.g.dart` with `sarus gen-env`.
+- Declare allowlisted variables and flavors in `sarus.yaml` under `env` and regenerate `lib/gen/env.g.dart` with `sarus env`.
 - Scaffold feature modules under `lib/<name>/` with `sarus module <name>`.
 
 ## Build & Docker
 
 ```sh
-# Create Docker-ready build/ with precompiled Linux binary + Dockerfile:
+# Create Docker-ready build/ with multi-stage Dockerfile:
 sarus build
-# Or copy sources into build/ to compile inside Docker:
-sarus build --no-precompiled
 ```
 
 ## Test & Analyze
