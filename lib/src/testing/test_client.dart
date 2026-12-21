@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:relic/relic.dart';
 import 'package:sarus/src/core/application.dart';
-import 'package:stream_channel/stream_channel.dart';
 
 /// In-process test client using Relic's public adapter interface.
 class SarusTestClient {
@@ -144,8 +143,7 @@ final class _MemoryExchange implements AdapterExchange {
   @override
   Future<ExchangeEnd> get done => _finished.future;
   @override
-  StreamChannel<Uint8List> hijack() =>
-      throw UnsupportedError('Use a network test for hijacks.');
+  Never hijack() => throw UnsupportedError('Use a network test for hijacks.');
   @override
   RelicWebSocket upgradeWebSocket(String acceptKey) =>
       throw UnsupportedError('Use a network test for WebSockets.');

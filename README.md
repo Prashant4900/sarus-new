@@ -94,10 +94,45 @@ application handlers.
 Sarus provides:
 
 - Optional class-based feature organization with `SarusRouter`, `SarusController`, and `SarusEndpoint`. Endpoints declare `Map<Method, Handler> handlers`.
-- Configuration, CORS, structured logging, request IDs, security headers, timeouts and rate limiting.
+- Configuration, CORS, native Relic logging, request IDs, security headers, timeouts and rate limiting.
 - Environment configuration and generated typed environment values.
 - In-process `SarusTestClient` using Relic's public adapter contracts. Use a network test for framing and upgrades.
 - CLI commands for project and module scaffolding, environment generation, hot restart and Docker builds.
+
+Request IDs are opaque URL-safe strings generated with Dart's secure random
+source. Existing incoming IDs are propagated. For deterministic rate-limit
+tests, pass a `now` function to `InMemoryRateLimitStore`.
+
+### Logging
+
+Sarus uses Relic's `logMessage` and `logRequests` directly for application and
+request activity. Override `Logger get logger` on your application to choose
+an output format or connect another logging service. For example, the native
+callback can emit JSON records using the Dart SDK:
+
+```dart
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:sarus/sarus.dart';
+
+class App extends SarusApplication {
+  @override
+  Logger get logger => (message, {stackTrace, type = LoggerType.info}) {
+    final sink = type == LoggerType.error ? stderr : stdout;
+    sink.writeln(jsonEncode({
+      'level': type.name,
+      'message': message,
+      if (stackTrace != null) 'stackTrace': '$stackTrace',
+    }));
+  };
+}
+```
+
+Set `logRequests` to `false` to disable request logs. Relic logs returned HTTP
+statuses as informational messages and exceptions as errors. Upgrade result
+messages are generated before the server validates the handshake. Relic's
+internal transport logging continues to use its own `logMessage` function.
 
 Use Relic's native `StaticHandler`, form processing, `WebSocketUpgrade`, `Hijack`, body streaming and server configuration APIs. The example uses each of these APIs directly, including temporary upload cleanup, an authenticated live order feed and a streamed report. See the [example routes](example/README.md), [Relic documentation](https://docs.dartrelic.dev/) and the [migration plan](RELIC_MIGRATION_PLAN.md).
 

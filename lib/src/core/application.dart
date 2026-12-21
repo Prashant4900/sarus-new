@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:io' hide HttpException;
 
-import 'package:relic/relic.dart';
+import 'package:relic/relic.dart' hide logRequests;
+import 'package:relic/relic.dart' as relic show logRequests;
 import 'package:sarus/src/config/cors_config.dart';
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/response.dart' as sarus;
-import 'package:sarus/src/logging/logging_middleware.dart';
-import 'package:sarus/src/logging/sarus_logger.dart';
 import 'package:sarus/src/routing/controller.dart';
 import 'package:sarus/src/routing/router.dart';
 
@@ -26,8 +25,8 @@ abstract class SarusApplication {
   /// Optional CORS policy.
   CorsConfig? get cors => null;
 
-  /// Application logger.
-  SarusLogger get logger => const SarusLogger();
+  /// Native Relic logger for application and request activity.
+  Logger get logger => logMessage;
 
   /// Whether to log requests.
   bool get logRequests => true;
@@ -77,10 +76,11 @@ abstract class SarusApplication {
     Object error,
     StackTrace stackTrace,
   ) {
-    logger.error(
-      'Unhandled error handling ${request.method.value} ${request.url.path}',
-      error,
-      stackTrace,
+    logger(
+      'Unhandled error handling ${request.method.value} ${request.url.path}: '
+      '$error',
+      type: LoggerType.error,
+      stackTrace: stackTrace,
     );
     return const InternalServerErrorException().toResponse();
   }
@@ -166,9 +166,7 @@ abstract class SarusApplication {
       return result;
     }
 
-    return logRequests
-        ? LoggingMiddleware(logger: logger).call(handler)
-        : handler;
+    return logRequests ? relic.logRequests(logger: logger)(handler) : handler;
   }
 
   /// Handles a native request through the same pipeline used by the server.
@@ -216,7 +214,11 @@ abstract class SarusApplication {
     try {
       await dispose();
     } on Object catch (error, stackTrace) {
-      logger.error('Failed to dispose application.', error, stackTrace);
+      logger(
+        'Failed to dispose application: $error',
+        type: LoggerType.error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -312,14 +314,14 @@ abstract final class Sarus {
       }
       final server = await application.start(host: envHost, port: envPort);
       try {
-        application.logger.info(
+        application.logger(
           'Sarus server listening on '
           '${envHost ?? application.host}:${server.port}',
         );
         await shutdownCompleter.future;
       } finally {
         await application.stop();
-        application.logger.info('Sarus server stopped.');
+        application.logger('Sarus server stopped.');
       }
     } finally {
       await sigintSub.cancel();

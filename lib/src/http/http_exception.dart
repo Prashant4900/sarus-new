@@ -129,7 +129,10 @@ class TooManyRequestsException extends HttpException {
     if (retry == null) {
       return super.headers;
     }
-    return {HttpHeaders.retryAfterHeader: '${retry.inSeconds}'};
+    final seconds = retry.isNegative
+        ? 0
+        : (retry.inMicroseconds / Duration.microsecondsPerSecond).ceil();
+    return {HttpHeaders.retryAfterHeader: '$seconds'};
   }
 }
 

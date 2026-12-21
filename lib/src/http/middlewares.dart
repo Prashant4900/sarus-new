@@ -1,14 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show HttpStatus;
 import 'dart:math';
 
-import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
 import 'package:relic/relic.dart';
 import 'package:sarus/src/config/cors_config.dart';
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
-import 'package:uuid/uuid.dart';
 
 /// Middleware that applies [CorsConfig] headers to outgoing responses and
 /// optionally answers `OPTIONS` preflight requests with `204 No Content`.
@@ -52,7 +51,8 @@ final requestId = ContextProperty<RequestId>();
 
 /// Middleware that propagates or generates a request correlation ID header
 /// (`X-Request-Id` by default), exposes it via `requestId.get(request)`, and
-/// echoes it on the outgoing response.
+/// echoes it on the outgoing response. Generated IDs are opaque URL-safe
+/// strings containing 128 bits of randomness.
 class RequestIdMiddleware extends SarusMiddleware {
   /// Creates a [RequestIdMiddleware].
   const new({
@@ -69,7 +69,11 @@ class RequestIdMiddleware extends SarusMiddleware {
 
   final String Function()? _generator;
 
-  static const Uuid _uuid = Uuid();
+  static final _random = Random.secure();
+
+  static String _generateId() => base64Url
+      .encode(List<int>.generate(16, (_) => _random.nextInt(256)))
+      .replaceAll('=', '');
 
   @override
   Future<Result> handle(Request request, NextHandler next) async {
@@ -79,7 +83,7 @@ class RequestIdMiddleware extends SarusMiddleware {
             incoming.isNotEmpty &&
             incoming.length <= maxLength)
         ? incoming
-        : (_generator ?? _uuid.v4)();
+        : (_generator ?? _generateId)();
 
     requestId[request] = RequestId(id);
     final response = await next(request);
@@ -135,6 +139,7 @@ class SecurityHeadersMiddleware extends SarusMiddleware {
   @override
   Future<Result> handle(Request request, NextHandler next) async {
     final response = await next(request);
+    if (response is! Response) return response;
     final defaults = <String, String>{
       'X-Content-Type-Options': ?contentTypeOptions,
       'X-Frame-Options': ?frameOptions,
@@ -148,7 +153,6 @@ class SecurityHeadersMiddleware extends SarusMiddleware {
       'Permissions-Policy': ?permissionsPolicy,
     };
 
-    if (response is! Response) return response;
     final existing = response.headers;
     final updates = <String, String>{};
     defaults.forEach((key, value) {
@@ -167,8 +171,9 @@ class SecurityHeadersMiddleware extends SarusMiddleware {
   }
 }
 
-/// Middleware that aborts downstream handling after [timeout], returning
-/// `504 Gateway Timeout` (or custom [statusCode] such as `503`).
+/// Middleware that returns `504 Gateway Timeout` (or a custom [statusCode])
+/// when downstream handling exceeds [timeout]. The underlying handler may
+/// continue running after the deadline.
 class TimeoutMiddleware extends SarusMiddleware {
   /// Creates a [TimeoutMiddleware] with [timeout] and optional [statusCode].
   new(this.timeout, {this.statusCode = HttpStatus.gatewayTimeout}) {
@@ -243,11 +248,13 @@ final class _RateLimitBucket {
 }
 
 /// Default single-process fixed-window [RateLimitStore] backed by an in-memory
-/// map and `package:clock` for deterministic testing.
+/// map.
 class InMemoryRateLimitStore implements RateLimitStore {
-  /// Creates an empty [InMemoryRateLimitStore].
-  new();
+  /// Creates an empty [InMemoryRateLimitStore]. Supply `now` to control time
+  /// in tests.
+  new({this._now = DateTime.now});
 
+  final DateTime Function() _now;
   final Map<String, _RateLimitBucket> _buckets = {};
   DateTime? _nextCleanup;
 
@@ -257,7 +264,7 @@ class InMemoryRateLimitStore implements RateLimitStore {
     required int maxRequests,
     required Duration window,
   }) {
-    final now = clock.now();
+    final now = _now();
     final nextCleanup = _nextCleanup;
     if (nextCleanup == null || !now.isBefore(nextCleanup)) {
       _buckets.removeWhere((_, bucket) => !now.isBefore(bucket.resetAt));
@@ -347,16 +354,7 @@ class RateLimitMiddleware extends SarusMiddleware {
       window: window,
     );
     if (!decision.allowed) {
-      final retryAfter = decision.retryAfter;
-      final normalizedRetryAfter = retryAfter == null
-          ? null
-          : Duration(
-              seconds: retryAfter.isNegative
-                  ? 0
-                  : (retryAfter.inMicroseconds / Duration.microsecondsPerSecond)
-                        .ceil(),
-            );
-      throw TooManyRequestsException(message, null, normalizedRetryAfter);
+      throw TooManyRequestsException(message, null, decision.retryAfter);
     }
 
     final resetEpochSeconds =

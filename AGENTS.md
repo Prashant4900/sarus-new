@@ -17,7 +17,7 @@ Guidance for AI coding assistants working in the `sarus` repository.
 - `lib/src/core/` — Application setup, environment startup and lifecycle through public `RelicServer` and `IOAdapter`.
 - `lib/src/config/` — `SarusConfig`, `CorsConfig`, and `SarusEnv`.
 - `lib/src/http/` — JSON helpers, policy middleware and application HTTP exceptions. Use Relic's native HTTP primitives directly.
-- `lib/src/logging/` — `SarusLogger`, `LogLevel`, and `LoggingMiddleware`.
+- Logging — native Relic `Logger`, `LoggerType`, `logMessage` and `logRequests`; application logger callbacks can customize output.
 - `lib/src/routing/` — Optional Sarus feature classes register on native `RelicRouter`.
 - `lib/src/testing/` — `SarusTestClient` uses the public Relic adapter API.
 - `example/` — Standalone starter app with configuration and auth features.
