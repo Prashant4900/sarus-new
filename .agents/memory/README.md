@@ -19,7 +19,7 @@ Exported from Antigravity conversation `1e398bc5-eb28-419f-8807-3e401a19933e` an
 | 2026-12-18 | 49 | 45 | [`sessions/2026-12-18.md`](./sessions/2026-12-18.md) |
 | 2026-12-21 | 2 | 1 | [`sessions/2026-12-21.md`](./sessions/2026-12-21.md) |
 | 2026-12-21 (Codex) | 10 | 9 | [`sessions/2026-12-21-codex.md`](./sessions/2026-12-21-codex.md) |
-| 2026-12-21 (Codex, continued) | 8 | 7 | [`sessions/2026-12-21-codex-relic-redesign.md`](./sessions/2026-12-21-codex-relic-redesign.md) |
+| 2026-12-21 (Codex, continued) | 12 | 11 | [`sessions/2026-12-21-codex-relic-redesign.md`](./sessions/2026-12-21-codex-relic-redesign.md) |
 
 ## Notes
 

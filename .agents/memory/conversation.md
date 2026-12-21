@@ -5766,7 +5766,7 @@ now update the conversation
 
 - **Conversation ID:** `01a298e8-ee72-7352-b715-ad2816033d16`
 - **Agent:** codex
-- **Messages:** 8 user, 7 assistant
+- **Messages:** 12 user, 11 assistant
 - **Source:** `/Users/abc/.codex/sessions/2026/12/21/rollout-2026-12-21T19-32-11-01a298e8-ee72-7352-b715-ad2816033d16.jsonl`
 
 > Includes user requests and final assistant responses. Tool payloads, injected instructions, and internal reasoning are excluded.
@@ -6044,3 +6044,103 @@ We're ready to review M3 — routing and middleware integration.
 ### User (`2026-12-21T15:38:58.373Z`)
 
 okay, so let update the conversation
+
+
+---
+
+### Assistant (`2026-12-21T15:40:22.864Z`)
+
+Updated the shared conversation memory with:
+
+- Sarus's template-focused architecture.
+- The revised M2 implementation.
+- Class-based response constructors.
+- All 70 passing tests.
+- Remaining migration milestones.
+
+[Project summary](.agents/memory/summary.md) · [Conversation history](.agents/memory/conversation.md)
+
+**M2 complete. M3 is next.**
+
+
+---
+
+### User (`2026-12-21T15:41:09.770Z`)
+
+okay now M3 next
+
+
+---
+
+### Assistant (`2026-12-21T15:46:19.403Z`)
+
+**M3 — Routing and middleware integration is complete.** ✅
+
+### Changes
+
+- Native Relic routing and middleware composition.
+- Correct middleware execution order.
+- Explicit endpoint methods, including `HEAD` and `OPTIONS`.
+- Improved CORS fallback and error handling.
+- Fixed middleware registration in generated CLI modules.
+
+Sarus retains its class-based routers, controllers, endpoints and middleware for developer experience. Middleware on routers and controllers follows Relic's URL-prefix scoping, while endpoint middleware applies to its declared handlers.
+
+### Verification
+
+**All 78 tests passed**, including freshly generated projects and modules. Formatting and static analysis also passed.
+
+The migration plan and project memory are updated.
+
+**Next: M4 — Server and application lifecycle.**
+
+
+---
+
+### User (`2026-12-21T15:52:59.870Z`)
+
+NO major code cleanup here?
+
+
+---
+
+### Assistant (`2026-12-21T15:53:34.437Z`)
+
+The major routing cleanup already happened during M2.
+
+| Component | Original | Now |
+|---|---:|---:|
+| Router | 487 lines | 38 lines |
+| Path trie | 189 lines | Removed |
+| Controller | 22 lines | 33 lines |
+| Endpoint | 65 lines | 29 lines |
+| **Total** | **763 lines** | **100 lines** |
+
+That's an **87% reduction**.
+
+M3 focused on correctness and integration. The remaining routing code provides class-based developer conveniences over Relic.
+
+Our middleware implementations primarily provide application policies such as CORS, rate limiting and security headers, which Relic does not provide directly.
+
+I'm satisfied with the current M3 architecture. Further major deletion would remove useful Sarus functionality.
+
+
+---
+
+### User (`2026-12-21T15:53:59.326Z`)
+
+okay then, not update the conversation
+
+
+---
+
+### Assistant (`2026-12-21T15:54:05.158Z`)
+
+Did you mean **now update the conversation**, or leave it unchanged?
+
+
+---
+
+### User (`2026-12-21T15:54:17.084Z`)
+
+now
