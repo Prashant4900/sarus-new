@@ -69,6 +69,16 @@ $middlewareGetter  @override
   }
 
   final endpointImport = includeEndpoint ? "import 'endpoint.dart';\n\n" : '';
+  final controllerMiddlewareImport = includeMiddleware && !includeEndpoint
+      ? "import 'middleware.dart';\n\n"
+      : '';
+  final controllerMiddlewareGetter = includeMiddleware && !includeEndpoint
+      ? '''
+  @override
+  List<SarusMiddleware> get middlewares => const [${pascal}Middleware()];
+
+'''
+      : '';
   final endpointsGetter = includeEndpoint
       ? '''
   @override
@@ -81,11 +91,11 @@ $middlewareGetter  @override
       '''
 import 'package:sarus/sarus.dart';
 
-$endpointImport/// Controller for the `$name` feature module.
+$endpointImport$controllerMiddlewareImport/// Controller for the `$name` feature module.
 class ${pascal}Controller extends SarusController {
   const ${pascal}Controller();
 
-$endpointsGetter  @override
+$endpointsGetter$controllerMiddlewareGetter  @override
   void routes(RelicRouter router) {
     router.get('/', _index);
   }

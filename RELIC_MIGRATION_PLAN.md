@@ -10,7 +10,7 @@ Sarus is an opinionated backend starter and tooling layer. The public Relic pack
 | --- | --- | --- |
 | M1 | Complete | Isolated Relic 2.1.1 feasibility tests and benchmark. See [results](tool/relic_feasibility/README.md). |
 | M2 | Revised | Native Relic Request, Response, Body, Headers and Result; removed the former compatibility implementations. Response constructors delegate to native Relic bodies; native request extensions provide JSON decoding. |
-| M3 | Integrated foundation | Native Relic router and middleware registration; optional Sarus feature classes register into it. Further review of feature composition and middleware policy remains. |
+| M3 | Complete | Native Relic groups and endpoint method registrations, declaration-order middleware, global application error boundaries, explicit OPTIONS/HEAD, route conflicts, and native result interoperability. |
 | M4 | Integrated foundation | RelicServer with IOAdapter and public native handler. Lifecycle, TLS and upgrade behavior require release-level review. |
 | M5 | Native APIs adopted | Form, static file, WebSocket and hijack handling are available directly from Relic. Specialized templates and use-case verification remain. |
 | M6 | Ongoing | Simplify application configuration and project templates, verify generated apps, remove obsolete dependencies and API references. |
@@ -20,7 +20,8 @@ Sarus is an opinionated backend starter and tooling layer. The public Relic pack
 
 - Import native `Request`, `Headers`, `Body`, `Result`, `RelicRouter`, and `Method` from the Sarus entry point. Sarus `Response` extends the native response with JSON, text, HTML, binary and streaming constructors. Use `RelicResponse` for polymorphic native response handling. `request.json()` and `request.jsonMap(maxLength: ...)` consume the native request once.
 - Relic handles matching, method misses, `Allow`, `HEAD`, route parameters and tail routes. Use its explicit method registration and `**` tail syntax.
-- `SarusEndpoint.handlers` declares the supported methods; feature groups and controllers expose `routes(RelicRouter)`.
+- `SarusEndpoint.handlers` declares the supported methods; feature groups and controllers expose `routes(RelicRouter)`. Shared URL prefixes use Relic’s native grouping and share prefix middleware. Endpoint middleware is handler-scoped, including tail endpoints. Native `MiddlewareObject` is accepted alongside `SarusMiddleware`; functional middleware can use `router.use`.
+- Global middleware covers 404/405 and application errors. Application CORS fallback runs only when no explicit OPTIONS route matches. Native form, header and body-limit failures remain handled by Relic.
 - Relic context properties replace request-local storage helpers. Relic bodies use a single-consumption contract. Use explicit `maxLength` for body readers and native form limits for uploads.
 - Use native `StaticHandler`, `FormData`, `WebSocketUpgrade` and `Hijack`. Removed custom server, raw I/O response writer, legacy header adapters, and protocol compatibility helpers. Relic's WebSocket subprotocol and upgrade-header limitations from M1 still apply.
 - `SarusTestClient` constructs native exchanges through Relic's public adapter interface. Wire-level framing, WebSocket and hijack tests use a real socket.

@@ -1,5 +1,4 @@
 import 'package:relic/relic.dart';
-import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/routing/controller.dart';
 
 /// An optional feature group that registers routes on a native Relic router.
@@ -11,8 +10,11 @@ class SarusRouter implements RouterInjectable {
   String get prefix => _prefix;
   final String _prefix;
 
-  /// Middleware scoped to the feature.
-  final List<SarusMiddleware> middlewares;
+  /// Middleware applied to matched routes under the feature's URL prefix.
+  ///
+  /// Middleware follows declaration order. Groups sharing a URL prefix also
+  /// share its middleware, following Relic's native routing semantics.
+  final List<MiddlewareObject> middlewares;
 
   /// Nested feature groups.
   List<SarusRouter> get routers => const [];
@@ -25,13 +27,12 @@ class SarusRouter implements RouterInjectable {
 
   @override
   void injectIn(RelicRouter router) {
-    final feature = RelicRouter();
+    final feature = router.group(prefix.isEmpty ? '/' : prefix);
+    for (final middleware in middlewares) {
+      feature.use('/', middleware.call);
+    }
     routes(feature);
     routers.forEach(feature.inject);
     controllers.forEach(feature.inject);
-    for (final middleware in middlewares.reversed) {
-      feature.use('/', middleware.call);
-    }
-    router.attach(prefix.isEmpty ? '/' : prefix, feature);
   }
 }

@@ -4,7 +4,6 @@ import 'dart:io' hide HttpException;
 import 'package:relic/relic.dart';
 import 'package:sarus/src/config/cors_config.dart';
 import 'package:sarus/src/http/http_exception.dart';
-import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/http/response.dart' as sarus;
 import 'package:sarus/src/logging/logging_middleware.dart';
 import 'package:sarus/src/logging/sarus_logger.dart';
@@ -42,7 +41,7 @@ abstract class SarusApplication {
   Duration? get shutdownGracePeriod => null;
 
   /// Global application middleware.
-  List<SarusMiddleware> get middlewares => const [];
+  List<MiddlewareObject> get middlewares => const [];
 
   /// Feature groups.
   List<SarusRouter> get routers => const [];
@@ -96,7 +95,7 @@ abstract class SarusApplication {
     if (router.lookup(Method.get, '/health') is! RouterMatch<Handler>) {
       router.get('/health', (_) => sarus.Response.json({'status': 'ok'}));
     }
-    router.fallback = (_) => const NotFoundException().toResponse();
+    router.fallback ??= (_) => const NotFoundException().toResponse();
     final routeHandler = router.asHandler;
     Handler recover(Handler next) => (request) async {
       try {
@@ -113,27 +112,30 @@ abstract class SarusApplication {
         return await onError(request, error, stackTrace);
       }
     };
-    var handler = recover((request) async {
-      final result = await routeHandler(request);
+    final dispatch = recover((request) {
       if (cors != null &&
           request.method == Method.options &&
-          result is Response &&
-          (result.statusCode == 404 || result.statusCode == 405)) {
+          router.lookupUri(request.method, request.url)
+              is! RouterMatch<Handler>) {
         return Response.noContent();
       }
-      return result;
+      return routeHandler(request);
     });
-    for (final middleware in middlewares.reversed) {
-      handler = middleware.call(handler);
+    var pipeline = const Pipeline();
+    for (final middleware in middlewares) {
+      pipeline = pipeline.addMiddleware(
+        (next) => recover(middleware.call(next)),
+      );
     }
-    final downstream = recover(handler);
-    handler = (request) async {
+    final downstream = pipeline.addHandler(dispatch);
+    Future<Result> handler(Request request) async {
       final result = await downstream(request);
       if (result is Response) {
         return cors?.applyToResponse(request, result) ?? result;
       }
       return result;
-    };
+    }
+
     return logRequests
         ? LoggingMiddleware(logger: logger).call(handler)
         : handler;

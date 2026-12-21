@@ -1,5 +1,4 @@
 import 'package:relic/relic.dart';
-import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/routing/endpoint.dart';
 
 /// Groups related routes into a feature controller.
@@ -10,8 +9,11 @@ abstract class SarusController implements RouterInjectable {
   /// Mount prefix.
   String get prefix => '';
 
-  /// Middleware scoped to this controller.
-  List<SarusMiddleware> get middlewares => const [];
+  /// Middleware applied to matched routes under this URL prefix.
+  ///
+  /// Controllers sharing a URL prefix also share its middleware. Attach
+  /// middleware to an endpoint for narrower scope.
+  List<MiddlewareObject> get middlewares => const [];
 
   /// Optional standalone endpoints.
   List<SarusEndpoint> get endpoints => const [];
@@ -21,12 +23,11 @@ abstract class SarusController implements RouterInjectable {
 
   @override
   void injectIn(RelicRouter router) {
-    final feature = RelicRouter();
-    routes(feature);
-    endpoints.forEach(feature.inject);
-    for (final middleware in middlewares.reversed) {
+    final feature = router.group(prefix.isEmpty ? '/' : prefix);
+    for (final middleware in middlewares) {
       feature.use('/', middleware.call);
     }
-    router.attach(prefix.isEmpty ? '/' : prefix, feature);
+    routes(feature);
+    endpoints.forEach(feature.inject);
   }
 }

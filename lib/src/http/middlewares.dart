@@ -19,7 +19,7 @@ class CorsMiddleware extends SarusMiddleware {
   /// CORS policy applied to responses.
   final CorsConfig config;
 
-  /// Whether unmatched `OPTIONS` requests short-circuit with `204 No Content`.
+  /// Whether `OPTIONS` requests short-circuit before the downstream handler.
   final bool handlePreflight;
 
   @override

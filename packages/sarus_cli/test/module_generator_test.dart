@@ -85,6 +85,33 @@ void main() {
       },
     );
 
+    test('wires middleware when no endpoint is generated', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'sarus_mod_middleware_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final code = await runner.run([
+        'module',
+        'users',
+        '-d',
+        tempDir.path,
+        '--middleware',
+      ]);
+      expect(code, 0);
+      final controller = File('${tempDir.path}/lib/users/controller.dart');
+      expect(
+        controller.readAsStringSync(),
+        allOf(
+          contains("import 'middleware.dart';"),
+          contains('const [UsersMiddleware()]'),
+        ),
+      );
+      expect(
+        File('${tempDir.path}/lib/users/endpoint.dart').existsSync(),
+        isFalse,
+      );
+    });
+
     test(
       'supports custom prefix, --endpoint, and --middleware flags',
       () async {
