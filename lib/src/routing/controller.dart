@@ -24,9 +24,7 @@ abstract class SarusController implements RouterInjectable {
   @override
   void injectIn(RelicRouter router) {
     final feature = router.group(prefix.isEmpty ? '/' : prefix);
-    for (final middleware in middlewares) {
-      feature.use('/', middleware.call);
-    }
+    middlewares.forEach(feature.inject);
     routes(feature);
     endpoints.forEach(feature.inject);
   }

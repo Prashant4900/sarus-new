@@ -9,17 +9,17 @@ import 'support/http_helper.dart';
 
 final user = ContextProperty<String>();
 
-class _Auth extends SarusMiddleware {
+class _Auth extends MiddlewareObject {
   const new();
 
   @override
-  Future<Result> handle(Request request, Handler next) async {
+  Handler call(Handler next) => (request) async {
     if (request.headers['authorization']?.firstOrNull != 'Bearer secret') {
       throw const UnauthorizedException();
     }
     user[request] = 'alice';
     return await next(request);
-  }
+  };
 }
 
 class _Endpoint extends SarusEndpoint {
@@ -29,7 +29,7 @@ class _Endpoint extends SarusEndpoint {
   String get path => '/:id';
 
   @override
-  List<SarusMiddleware> get middlewares => const [_Auth()];
+  List<MiddlewareObject> get middlewares => const [_Auth()];
 
   @override
   Map<Method, Handler> get handlers => {Method.get: _get, Method.post: _post};
@@ -67,7 +67,7 @@ class _App extends SarusApplication {
   @override
   List<SarusRouter> get routers => const [_Feature()];
   @override
-  List<SarusMiddleware> get middlewares => const [
+  List<MiddlewareObject> get middlewares => const [
     RequestIdMiddleware(),
     SecurityHeadersMiddleware(),
   ];

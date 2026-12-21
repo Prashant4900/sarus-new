@@ -94,7 +94,7 @@ import 'package:sarus/sarus.dart';
 import '../gen/env.g.dart';
 
 /// Centralized configuration for $projectName.
-class AppConfig extends SarusConfig {
+class AppConfig {
   AppConfig({AppEnv? env}) : env = env ?? AppEnv.load();
 
   /// Allowlisted environment variables loaded from `.env` and OS env.

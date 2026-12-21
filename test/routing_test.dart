@@ -18,6 +18,34 @@ class _Trace extends MiddlewareObject {
   };
 }
 
+class _DenyMiddleware extends MiddlewareObject {
+  const new();
+
+  @override
+  Handler call(Handler next) => createMiddleware(
+    onRequest: (request) {
+      if (request.url.path == '/denied') throw const ForbiddenException();
+      return null;
+    },
+  )(next);
+}
+
+class _ScopedMiddleware extends MiddlewareObject {
+  const new();
+
+  @override
+  void injectIn(RelicRouter router) => router.use('/scoped', call);
+
+  @override
+  Handler call(Handler next) => createMiddleware(
+    onResponse: (response) => response.copyWith(
+      headers: response.headers.transform((headers) {
+        headers['x-custom-scope'] = ['ran'];
+      }),
+    ),
+  )(next);
+}
+
 class _Endpoint extends SarusEndpoint {
   new(this.events);
   final List<String> events;
@@ -95,6 +123,7 @@ class _Feature extends SarusRouter {
   List<MiddlewareObject> get middlewares => [
     _Trace('feature1', events),
     _Trace('feature2', events),
+    const _ScopedMiddleware(),
   ];
 
   @override
@@ -102,7 +131,9 @@ class _Feature extends SarusRouter {
 
   @override
   void routes(RelicRouter router) {
-    router.get('/public', (_) => Response.text('public'));
+    router
+      ..get('/public', (_) => Response.text('public'))
+      ..get('/scoped', (_) => Response.text('scoped'));
   }
 }
 
@@ -121,12 +152,7 @@ class _App extends SarusApplication {
     _Trace('global2', events),
     const RequestIdMiddleware(),
     const SecurityHeadersMiddleware(),
-    SarusMiddleware.inline((request, next) {
-      if (request.url.path == '/denied') {
-        throw const ForbiddenException();
-      }
-      return next(request);
-    }),
+    const _DenyMiddleware(),
   ];
 
   @override
@@ -264,6 +290,14 @@ void main() {
       expect(native.headers['x-native-middleware'], ['ran']);
     },
   );
+
+  test('feature injection honors the native middleware custom path', () async {
+    final client = SarusTestClient(_App());
+    final scoped = await client.get('/api/scoped');
+    expect(scoped.headers['x-custom-scope'], ['ran']);
+    final public = await client.get('/api/public');
+    expect(public.headers['x-custom-scope'], isNull);
+  });
 
   test(
     'preserves custom fallback, explicit OPTIONS and global error headers',

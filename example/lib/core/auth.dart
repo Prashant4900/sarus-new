@@ -6,7 +6,7 @@ import 'mock_database.dart';
 final currentUser = ContextProperty<Map<String, Object?>>();
 
 /// Requires the example bearer token and stores its user in request context.
-class AuthMiddleware extends SarusMiddleware {
+class AuthMiddleware extends MiddlewareObject {
   const new(this.database, {this.adminOnly = false});
 
   /// Example data source used to resolve the token's user.
@@ -16,11 +16,14 @@ class AuthMiddleware extends SarusMiddleware {
   final bool adminOnly;
 
   @override
-  Future<Result> handle(Request request, NextHandler next) async {
-    final token = request.headers['authorization']?.firstOrNull;
-    final userId = switch (token) {
-      'Bearer demo-admin-token' => 'usr_001',
-      'Bearer demo-user-token' => 'usr_002',
+  Handler call(Handler next) =>
+      createMiddleware(onRequest: _authenticate)(next);
+
+  RelicResponse? _authenticate(Request request) {
+    final authorization = request.headers.tryGet(Headers.authorization);
+    final userId = switch (authorization) {
+      BearerAuthorizationHeader(token: 'demo-admin-token') => 'usr_001',
+      BearerAuthorizationHeader(token: 'demo-user-token') => 'usr_002',
       _ => null,
     };
     if (userId == null) {
@@ -37,6 +40,6 @@ class AuthMiddleware extends SarusMiddleware {
       throw const ForbiddenException('Administrator access is required.');
     }
     currentUser[request] = user;
-    return await next(request);
+    return null;
   }
 }

@@ -618,18 +618,18 @@ class _BridgeApp extends sarus.SarusApplication {
   List<sarus.SarusController> get controllers => [_BridgeController()];
 
   @override
-  List<sarus.SarusMiddleware> get middlewares => [
-    sarus.SarusMiddleware.inline((request, next) async {
-      final response = await next(request);
-      return response is Response
-          ? response.copyWith(
-              headers: response.headers.transform(
-                (h) => h['x-bridge-middleware'] = ['ran'],
-              ),
-            )
-          : response;
-    }),
-  ];
+  List<MiddlewareObject> get middlewares => [_BridgeMiddleware()];
+}
+
+class _BridgeMiddleware extends MiddlewareObject {
+  @override
+  Handler call(Handler next) => createMiddleware(
+    onResponse: (response) => response.copyWith(
+      headers: response.headers.transform(
+        (h) => h['x-bridge-middleware'] = ['ran'],
+      ),
+    ),
+  )(next);
 }
 
 class _BridgeController extends sarus.SarusController {

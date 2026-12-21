@@ -25,13 +25,11 @@ Map<String, String> buildModuleTemplate({
 import 'package:sarus/sarus.dart';
 
 /// Middleware scoped to the `$name` module.
-class ${pascal}Middleware extends SarusMiddleware {
+class ${pascal}Middleware extends MiddlewareObject {
   const ${pascal}Middleware();
 
   @override
-  Future<Result> handle(Request request, NextHandler next) async {
-    return await next(request);
-  }
+  Handler call(Handler next) => (request) => next(request);
 }
 ''';
   }
@@ -43,7 +41,7 @@ class ${pascal}Middleware extends SarusMiddleware {
     final middlewareGetter = includeMiddleware
         ? '''
   @override
-  List<SarusMiddleware> get middlewares => const [${pascal}Middleware()];
+  List<MiddlewareObject> get middlewares => const [${pascal}Middleware()];
 
 '''
         : '';
@@ -75,7 +73,7 @@ $middlewareGetter  @override
   final controllerMiddlewareGetter = includeMiddleware && !includeEndpoint
       ? '''
   @override
-  List<SarusMiddleware> get middlewares => const [${pascal}Middleware()];
+  List<MiddlewareObject> get middlewares => const [${pascal}Middleware()];
 
 '''
       : '';

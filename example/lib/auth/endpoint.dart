@@ -14,7 +14,7 @@ class SessionEndpoint extends SarusEndpoint {
   String get path => '/me';
 
   @override
-  List<SarusMiddleware> get middlewares => [AuthMiddleware(database)];
+  List<MiddlewareObject> get middlewares => [AuthMiddleware(database)];
 
   @override
   Map<Method, Handler> get handlers => {Method.get: _get};

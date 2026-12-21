@@ -7,11 +7,10 @@ import 'package:meta/meta.dart';
 import 'package:relic/relic.dart';
 import 'package:sarus/src/config/cors_config.dart';
 import 'package:sarus/src/http/http_exception.dart';
-import 'package:sarus/src/http/middleware.dart';
 
 /// Middleware that applies [CorsConfig] headers to outgoing responses and
 /// optionally answers `OPTIONS` preflight requests with `204 No Content`.
-class CorsMiddleware extends SarusMiddleware {
+class CorsMiddleware extends MiddlewareObject {
   /// Creates a [CorsMiddleware] backed by [config].
   const new(this.config, {this.handlePreflight = true});
 
@@ -22,7 +21,7 @@ class CorsMiddleware extends SarusMiddleware {
   final bool handlePreflight;
 
   @override
-  Future<Result> handle(Request request, NextHandler next) async {
+  Handler call(Handler next) => (request) async {
     if (handlePreflight && request.method == Method.options) {
       return config.applyToResponse(request, Response.noContent());
     }
@@ -30,7 +29,7 @@ class CorsMiddleware extends SarusMiddleware {
     return response is Response
         ? config.applyToResponse(request, response)
         : response;
-  }
+  };
 }
 
 /// Typed request-scoped correlation identifier stored by [RequestIdMiddleware].
@@ -53,7 +52,7 @@ final requestId = ContextProperty<RequestId>();
 /// (`X-Request-Id` by default), exposes it via `requestId.get(request)`, and
 /// echoes it on the outgoing response. Generated IDs are opaque URL-safe
 /// strings containing 128 bits of randomness.
-class RequestIdMiddleware extends SarusMiddleware {
+class RequestIdMiddleware extends MiddlewareObject {
   /// Creates a [RequestIdMiddleware].
   const new({
     this.headerName = 'X-Request-Id',
@@ -76,7 +75,7 @@ class RequestIdMiddleware extends SarusMiddleware {
       .replaceAll('=', '');
 
   @override
-  Future<Result> handle(Request request, NextHandler next) async {
+  Handler call(Handler next) => (request) async {
     final incoming = request.headers[headerName]?.firstOrNull?.trim();
     final id =
         (incoming != null &&
@@ -94,12 +93,12 @@ class RequestIdMiddleware extends SarusMiddleware {
             ),
           )
         : response;
-  }
+  };
 }
 
 /// Middleware that attaches common HTTP security headers to responses without
 /// overwriting headers explicitly set by downstream handlers.
-class SecurityHeadersMiddleware extends SarusMiddleware {
+class SecurityHeadersMiddleware extends MiddlewareObject {
   /// Creates a [SecurityHeadersMiddleware] with OWASP-friendly defaults.
   const new({
     this.contentTypeOptions = 'nosniff',
@@ -137,18 +136,23 @@ class SecurityHeadersMiddleware extends SarusMiddleware {
   final String? permissionsPolicy;
 
   @override
-  Future<Result> handle(Request request, NextHandler next) async {
-    final response = await next(request);
-    if (response is! Response) return response;
+  Handler call(Handler next) => createMiddleware(onResponse: _apply)(next);
+
+  Response _apply(Response response) {
     final defaults = <String, String>{
       'X-Content-Type-Options': ?contentTypeOptions,
       'X-Frame-Options': ?frameOptions,
       'Referrer-Policy': ?referrerPolicy,
       'X-XSS-Protection': ?xssProtection,
       if (hstsMaxAge != null)
-        'Strict-Transport-Security':
-            'max-age=${hstsMaxAge!.inSeconds}'
-            '${hstsIncludeSubDomains ? '; includeSubDomains' : ''}',
+        'Strict-Transport-Security': Headers.strictTransportSecurity
+            .encode(
+              StrictTransportSecurityHeader(
+                maxAge: hstsMaxAge!.inSeconds,
+                includeSubDomains: hstsIncludeSubDomains,
+              ),
+            )
+            .single,
       'Content-Security-Policy': ?contentSecurityPolicy,
       'Permissions-Policy': ?permissionsPolicy,
     };
@@ -174,7 +178,7 @@ class SecurityHeadersMiddleware extends SarusMiddleware {
 /// Middleware that returns `504 Gateway Timeout` (or a custom [statusCode])
 /// when downstream handling exceeds [timeout]. The underlying handler may
 /// continue running after the deadline.
-class TimeoutMiddleware extends SarusMiddleware {
+class TimeoutMiddleware extends MiddlewareObject {
   /// Creates a [TimeoutMiddleware] with [timeout] and optional [statusCode].
   new(this.timeout, {this.statusCode = HttpStatus.gatewayTimeout}) {
     if (timeout.isNegative) {
@@ -189,17 +193,16 @@ class TimeoutMiddleware extends SarusMiddleware {
   final int statusCode;
 
   @override
-  Future<Result> handle(Request request, NextHandler next) {
-    return Future<Result>.sync(() => next(request)).timeout(
-      timeout,
-      onTimeout: () {
-        final message = statusCode == HttpStatus.serviceUnavailable
-            ? 'Service Unavailable'
-            : 'Gateway Timeout';
-        throw HttpException(statusCode, message);
-      },
-    );
-  }
+  Handler call(Handler next) =>
+      (request) => Future<Result>.sync(() => next(request)).timeout(
+        timeout,
+        onTimeout: () {
+          final message = statusCode == HttpStatus.serviceUnavailable
+              ? 'Service Unavailable'
+              : 'Gateway Timeout';
+          throw HttpException(statusCode, message);
+        },
+      );
 }
 
 /// Outcome returned by a [RateLimitStore] for a single rate-limit check.
@@ -304,7 +307,7 @@ class InMemoryRateLimitStore implements RateLimitStore {
 /// Middleware that limits requests per key within a [window], emitting
 /// `X-RateLimit-*` headers on allowed responses and throwing
 /// [TooManyRequestsException] (`429`) with `Retry-After` when exceeded.
-class RateLimitMiddleware extends SarusMiddleware {
+class RateLimitMiddleware extends MiddlewareObject {
   /// Creates a [RateLimitMiddleware] allowing up to [maxRequests] per
   /// [window] for each key extracted by [keyExtractor].
   new({
@@ -346,7 +349,7 @@ class RateLimitMiddleware extends SarusMiddleware {
       : request.connectionInfo.remote.address.toString();
 
   @override
-  Future<Result> handle(Request request, NextHandler next) async {
+  Handler call(Handler next) => (request) async {
     final key = keyExtractor(request);
     final decision = await store.consume(
       key,
@@ -368,5 +371,5 @@ class RateLimitMiddleware extends SarusMiddleware {
         headers['X-RateLimit-Reset'] = ['$resetEpochSeconds'];
       }),
     );
-  }
+  };
 }

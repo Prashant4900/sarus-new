@@ -30,7 +30,7 @@ class ModuleCommand extends Command<int> {
       ..addFlag(
         'middleware',
         negatable: false,
-        help: 'Include a sample SarusMiddleware file.',
+        help: 'Include a sample Relic MiddlewareObject file.',
       );
   }
 

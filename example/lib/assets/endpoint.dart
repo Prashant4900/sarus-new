@@ -16,7 +16,7 @@ class UploadEndpoint extends SarusEndpoint {
   String get path => '/upload';
 
   @override
-  List<SarusMiddleware> get middlewares => [AuthMiddleware(database)];
+  List<MiddlewareObject> get middlewares => [AuthMiddleware(database)];
 
   @override
   Map<Method, Handler> get handlers => {Method.post: _upload};
@@ -62,7 +62,7 @@ class InspectEndpoint extends SarusEndpoint {
   String get path => '/inspect';
 
   @override
-  List<SarusMiddleware> get middlewares => [AuthMiddleware(database)];
+  List<MiddlewareObject> get middlewares => [AuthMiddleware(database)];
 
   @override
   Map<Method, Handler> get handlers => {Method.post: _inspect};

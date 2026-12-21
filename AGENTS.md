@@ -15,7 +15,7 @@ Guidance for AI coding assistants working in the `sarus` repository.
 - `pubspec.yaml` — Workspace root (`workspace: [packages/sarus_cli, packages/sarus_lint]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
 - `lib/sarus.dart` — Public entrypoint re-exporting Relic and Sarus configuration, application, JSON helpers, policy middleware, logging, feature organization, and testing.
 - `lib/src/core/` — Application setup, environment startup and lifecycle through public `RelicServer` and `IOAdapter`.
-- `lib/src/config/` — `SarusConfig`, `CorsConfig`, and `SarusEnv`.
+- `lib/src/config/` — `CorsConfig` and `SarusEnv`; application configuration uses plain Dart classes.
 - `lib/src/http/` — JSON helpers, policy middleware and application HTTP exceptions. Use Relic's native HTTP primitives directly.
 - Logging — native Relic `Logger`, `LoggerType`, `logMessage` and `logRequests`; application logger callbacks can customize output.
 - `lib/src/routing/` — Optional Sarus feature classes register on native `RelicRouter`.

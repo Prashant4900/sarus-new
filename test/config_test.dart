@@ -1,14 +1,10 @@
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-class _AppConfig extends SarusConfig {
-  const new({required this.port});
-  final int port;
-}
-
 class _CorsApp extends SarusApplication {
-  new(this.policy);
+  new(this.policy, {this.vary = const ['Accept-Encoding']});
   final CorsConfig policy;
+  final List<String> vary;
   @override
   bool get logRequests => false;
   @override
@@ -17,21 +13,12 @@ class _CorsApp extends SarusApplication {
   void routes(RelicRouter router) {
     router.get(
       '/',
-      (_) => Response.ok(
-        headers: Headers.fromMap({
-          'vary': ['Accept-Encoding'],
-        }),
-      ),
+      (_) => Response.ok(headers: Headers.fromMap({'vary': vary})),
     );
   }
 }
 
 void main() {
-  test('config remains extensible', () {
-    const SarusConfig config = _AppConfig(port: 8080);
-    expect(config, isA<SarusConfig>());
-    expect((config as _AppConfig).port, 8080);
-  });
   test('CORS matches one configured origin and merges Vary', () async {
     final client = SarusTestClient(
       _CorsApp(
@@ -47,12 +34,49 @@ void main() {
     expect(allowed.headers['access-control-allow-origin'], [
       'https://b.example.com',
     ]);
-    expect(allowed.headers['vary']?.join(', '), contains('Accept-Encoding'));
-    expect(allowed.headers['vary']?.join(', '), contains('Origin'));
+    expect(allowed.headers.vary?.fields, ['accept-encoding', 'origin']);
     final denied = await client.get(
       '/',
       headers: {'origin': 'https://evil.example.com'},
     );
     expect(denied.headers['access-control-allow-origin'], isNull);
+  });
+
+  test(
+    'native Vary codec preserves wildcard and deduplicates field names',
+    () async {
+      const cors = CorsConfig(allowedOrigins: ['https://a.example.com']);
+      final wildcard = SarusTestClient(_CorsApp(cors, vary: ['*']));
+      final wildcardResponse = await wildcard.get('/');
+      expect(wildcardResponse.headers.vary?.isWildcard, isTrue);
+      final duplicate = SarusTestClient(
+        _CorsApp(cors, vary: ['ORIGIN, Accept-Encoding', 'origin']),
+      );
+      final response = await duplicate.get('/');
+      expect(response.headers.vary?.fields, ['origin', 'accept-encoding']);
+    },
+  );
+
+  test('credentialed wildcard CORS emits a valid single origin', () async {
+    final client = SarusTestClient(
+      _CorsApp(const CorsConfig(allowCredentials: true)),
+    );
+    final allowed = await client.get(
+      '/',
+      headers: {'origin': 'https://a.example.com'},
+    );
+    expect(
+      allowed.headers.accessControlAllowOrigin?.origin?.encode(),
+      'https://a.example.com',
+    );
+    expect(allowed.headers.accessControlAllowCredentials, isTrue);
+    expect(allowed.headers.vary?.fields, contains('origin'));
+    final absent = await client.get('/');
+    expect(absent.headers.accessControlAllowOrigin, isNull);
+    final invalid = await client.get(
+      '/',
+      headers: {'origin': 'https://a.example.com/path'},
+    );
+    expect(invalid.headers.accessControlAllowOrigin, isNull);
   });
 }

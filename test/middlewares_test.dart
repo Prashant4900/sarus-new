@@ -1,9 +1,34 @@
-import 'dart:io';
+import 'dart:io' show HttpStatus;
 
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'application exceptions preserve native typed and multi-value headers',
+    () {
+      final response = HttpException(
+        409,
+        'Conflict',
+        headers: Headers.fromMap({
+          'x-example': ['first', 'second'],
+        }),
+      ).toResponse();
+      expect(response.headers['x-example'], ['first', 'second']);
+      final methodError = const MethodNotAllowedException(
+        'Method Not Allowed',
+        null,
+        {Method.get, Method.post},
+      ).toResponse();
+      expect(methodError.headers.allow, {Method.get, Method.post});
+      final rateError = const TooManyRequestsException(
+        'Retry',
+        null,
+        Duration(milliseconds: 1500),
+      ).toResponse();
+      expect(rateError.headers.retryAfter?.delay, 2);
+    },
+  );
   test(
     'request IDs are opaque, unique and propagated through context',
     () async {
@@ -124,14 +149,14 @@ void main() {
 class _MiddlewareTestApp extends SarusApplication {
   new(this._middleware, {this.handler});
 
-  final SarusMiddleware _middleware;
+  final MiddlewareObject _middleware;
   final Handler? handler;
 
   @override
   bool get logRequests => false;
 
   @override
-  List<SarusMiddleware> get middlewares => [_middleware];
+  List<MiddlewareObject> get middlewares => [_middleware];
 
   @override
   void routes(RelicRouter router) {

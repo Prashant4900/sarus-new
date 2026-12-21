@@ -1,4 +1,4 @@
-import 'dart:io' show HttpHeaders, HttpStatus;
+import 'dart:io' show HttpStatus;
 
 import 'package:relic/relic.dart' hide Response;
 import 'package:sarus/src/http/response.dart';
@@ -7,12 +7,7 @@ import 'package:sarus/src/http/response.dart';
 class HttpException implements Exception {
   /// Creates an [HttpException] with [statusCode], [message], optional
   /// [details], and optional response [headers].
-  const new(
-    this.statusCode,
-    this.message, {
-    this.details,
-    this.headers = const {},
-  });
+  const new(this.statusCode, this.message, {this.details, this.headers});
 
   /// HTTP status code returned to the client.
   final int statusCode;
@@ -24,17 +19,14 @@ class HttpException implements Exception {
   final Object? details;
 
   /// Optional HTTP headers included on the generated error response.
-  final Map<String, Object> headers;
+  final Headers? headers;
 
   /// Converts this exception into a JSON [Response].
   Response toResponse() {
     return Response.json(
       {'error': message, if (details != null) 'details': details},
       statusCode: statusCode,
-      headers: Headers.fromMap({
-        for (final entry in headers.entries)
-          entry.key: [entry.value.toString()],
-      }),
+      headers: headers,
     );
   }
 
@@ -77,16 +69,16 @@ class MethodNotAllowedException extends HttpException {
   const new([
     String message = 'Method Not Allowed',
     Object? details,
-    List<String> allowedMethods = const [],
+    Set<Method> allowedMethods = const {},
   ]) : _allowedMethods = allowedMethods,
        super(HttpStatus.methodNotAllowed, message, details: details);
 
-  final List<String> _allowedMethods;
+  final Set<Method> _allowedMethods;
 
   @override
-  Map<String, Object> get headers => _allowedMethods.isEmpty
+  Headers? get headers => _allowedMethods.isEmpty
       ? super.headers
-      : {HttpHeaders.allowHeader: _allowedMethods.join(', ')};
+      : Headers.build((headers) => headers.allow = _allowedMethods);
 }
 
 /// `409 Conflict` HTTP exception.
@@ -124,7 +116,7 @@ class TooManyRequestsException extends HttpException {
   final Duration? retryAfter;
 
   @override
-  Map<String, Object> get headers {
+  Headers? get headers {
     final retry = retryAfter;
     if (retry == null) {
       return super.headers;
@@ -132,7 +124,9 @@ class TooManyRequestsException extends HttpException {
     final seconds = retry.isNegative
         ? 0
         : (retry.inMicroseconds / Duration.microsecondsPerSecond).ceil();
-    return {HttpHeaders.retryAfterHeader: '$seconds'};
+    return Headers.build((headers) {
+      headers.retryAfter = RetryAfterHeader(delay: seconds);
+    });
   }
 }
 

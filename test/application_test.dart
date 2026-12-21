@@ -9,6 +9,17 @@ import 'support/http_helper.dart';
 
 class _DefaultApp extends SarusApplication;
 
+class _HeaderMiddleware extends MiddlewareObject {
+  const new();
+
+  @override
+  Handler call(Handler next) => createMiddleware(
+    onResponse: (response) => response.copyWith(
+      headers: response.headers.transform((h) => h['X-Middleware'] = ['ran']),
+    ),
+  )(next);
+}
+
 class _RoutedApp extends SarusApplication {
   new({this.corsConfig, this.customOnError});
 
@@ -42,18 +53,7 @@ class _RoutedApp extends SarusApplication {
   }
 
   @override
-  List<SarusMiddleware> get middlewares => [
-    SarusMiddleware.inline((request, next) async {
-      final response = await next(request);
-      return response is RelicResponse
-          ? response.copyWith(
-              headers: response.headers.transform(
-                (h) => h['X-Middleware'] = ['ran'],
-              ),
-            )
-          : response;
-    }),
-  ];
+  List<MiddlewareObject> get middlewares => const [_HeaderMiddleware()];
 
   @override
   void routes(RelicRouter router) {
@@ -173,7 +173,7 @@ void main() {
         );
         expect(okHeaders.value('access-control-allow-credentials'), 'true');
         expect(okHeaders.value('access-control-max-age'), '3600');
-        expect(okHeaders.value('vary'), contains('Origin'));
+        expect(okHeaders.value('vary'), contains('origin'));
 
         final (_, _, blockedHeaders) = await sendHttp(
           'GET',
@@ -182,7 +182,7 @@ void main() {
           headers: {'Origin': 'https://evil.example.com'},
         );
         expect(blockedHeaders.value('access-control-allow-origin'), isNull);
-        expect(blockedHeaders.value('vary'), contains('Origin'));
+        expect(blockedHeaders.value('vary'), contains('origin'));
 
         final (_, _, noOriginHeaders) = await sendHttp(
           'GET',

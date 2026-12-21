@@ -166,7 +166,7 @@ void main() {
         );
         expect(
           middleware.readAsStringSync(),
-          contains('class UserProfileMiddleware extends SarusMiddleware'),
+          contains('class UserProfileMiddleware extends MiddlewareObject'),
         );
       },
     );

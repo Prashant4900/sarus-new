@@ -20,7 +20,6 @@ void main() {
       });
       final config = AppConfig(env: env);
 
-      expect(config, isA<SarusConfig>());
       expect(config.env.appEnv, 'production');
       expect(config.isProduction, isTrue);
       expect(config.host, '127.0.0.1');
@@ -101,6 +100,16 @@ void main() {
       final me = await client.get('/auth/me', headers: userHeaders);
       final meBody = await me.readAsJson() as Map;
       expect(meBody['user'], containsPair('id', 'usr_002'));
+      final lowerCaseScheme = await client.get(
+        '/auth/me',
+        headers: {HttpHeaders.authorizationHeader: 'bearer demo-user-token'},
+      );
+      expect(lowerCaseScheme.statusCode, HttpStatus.ok);
+      final malformed = await client.get(
+        '/auth/me',
+        headers: {HttpHeaders.authorizationHeader: 'Bearer'},
+      );
+      expect(malformed.statusCode, HttpStatus.unauthorized);
 
       final orders = await client.get('/orders', headers: userHeaders);
       final ordersBody = await orders.readAsJson() as Map;

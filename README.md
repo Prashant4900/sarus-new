@@ -28,7 +28,7 @@ demo authentication, integration tests, and a Postman collection. Start with
 
 ## Library Usage
 
-Subclass `SarusApplication` inside `lib/`, wire feature routers (`SarusRouter`), controllers (`SarusController`), optional endpoints (`SarusEndpoint`), and middleware (`SarusMiddleware`):
+Subclass `SarusApplication` inside `lib/`, wire feature routers (`SarusRouter`), controllers (`SarusController`), optional endpoints (`SarusEndpoint`), and native Relic middleware (`MiddlewareObject`):
 
 ```dart
 import 'package:sarus/sarus.dart';
@@ -63,9 +63,24 @@ class UsersController extends SarusController {
 }
 ```
 
-Use `SarusMiddleware` or Relic's `MiddlewareObject` in class-based middleware lists. Native functional middleware can be registered with `router.use`. Lists run in declaration order and responses unwind in reverse order. Application middleware runs on every request, including 404 and 405 responses. Router and controller middleware scopes follow the URL prefix, including other registrations sharing that prefix. Endpoint middleware applies only to that endpoint's declared handlers. Relic handles path precedence, wildcard conflicts, route parameters, duplicate methods, `Allow`, and `HEAD` fallback.
+Use Relic's `MiddlewareObject` in class-based middleware lists. Implement
+`Handler call(Handler next)` with native `createMiddleware()` or a handler
+closure. Native functional middleware can also be registered with
+`router.use`. Lists run in declaration order and responses unwind in reverse
+order. Application middleware runs on every request, including 404 and 405
+responses. Router and controller middleware use native `injectIn` semantics,
+with the group's URL prefix as the default scope. Endpoint middleware applies
+only to that endpoint's declared handlers. Relic handles path precedence,
+wildcard conflicts, route parameters, duplicate methods, `Allow`, and `HEAD`
+fallback.
 
 Application CORS configuration supplies OPTIONS fallback for routes without an explicit OPTIONS match. Explicit OPTIONS handlers retain their response status. Sarus application exceptions and unexpected application errors are recovered inside the global middleware pipeline; native Relic protocol, form and body-limit errors remain under Relic's error handling.
+
+Application configuration classes are ordinary Dart classes. `CorsConfig`
+selects the application policy and delegates header serialization and Vary
+handling to Relic's typed headers. `HttpException` accepts native `Headers`,
+and method and retry exceptions use native `Allow` and `RetryAfterHeader`
+types. The example's auth middleware uses Relic's typed bearer parser.
 
 ### Application lifecycle
 
