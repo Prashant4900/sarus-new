@@ -27,6 +27,7 @@ class _LoggedApp extends SarusApplication {
     router
       ..get('/', (_) => Response.text('ok'))
       ..get('/unauth', (_) => throw const UnauthorizedException('Denied'))
+      ..get('/live', (_) => WebSocketUpgrade((_) {}))
       ..get('/boom', (_) => throw StateError('boom'));
   }
 }
@@ -172,5 +173,21 @@ void main() {
       expect(out.toString(), isEmpty);
       expect(err.toString(), isEmpty);
     });
+
+    test(
+      'logs upgrade intent without claiming a successful handshake',
+      () async {
+        final out = StringBuffer();
+        final app = _LoggedApp(SarusLogger(stdoutSink: out));
+        await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+        addTearDown(app.stop);
+
+        // Relic validates the handshake after application middleware returns.
+        final (status, _, _) = await sendHttp('GET', app.boundPort, '/live');
+        expect(status, 400);
+        expect(out.toString(), contains('GET /live -> websocket upgrade'));
+        expect(out.toString(), isNot(contains('-> 101')));
+      },
+    );
   });
 }

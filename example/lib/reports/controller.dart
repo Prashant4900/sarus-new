@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:sarus/sarus.dart';
 
 import '../core/auth.dart';
@@ -22,5 +25,21 @@ class ReportsController extends SarusController {
   @override
   void routes(RelicRouter router) {
     router.get('/', (_) => Response.json({'orders': database.orders.length}));
+    router.get('/export', (_) {
+      final orders = database.orders.toList();
+      return Response.stream(
+        _export(orders),
+        mimeType: const MimeType('application', 'x-ndjson'),
+        headers: Headers.fromMap({
+          'content-disposition': ['attachment; filename="orders.ndjson"'],
+        }),
+      );
+    });
+  }
+
+  Stream<Uint8List> _export(List<Map<String, Object?>> orders) async* {
+    for (final order in orders) {
+      yield Uint8List.fromList(utf8.encode('${jsonEncode(order)}\n'));
+    }
   }
 }

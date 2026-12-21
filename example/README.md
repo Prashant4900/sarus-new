@@ -1,6 +1,6 @@
 # Sarus Store API example
 
-A baseline Sarus backend with six feature modules, native Relic routing, class
+A baseline Sarus backend with seven feature modules, native Relic routing, class
 based controllers and endpoints, scoped middleware, JSON request handling, and
 process-local mock data. The modules demonstrate a small store API rather than
 an engine implementation.
@@ -20,8 +20,10 @@ example/
 │   ├── catalog/             # Public product list and detail endpoint
 │   ├── orders/              # Authenticated order list and creation
 │   ├── admin/               # Admin middleware and inventory operations
-│   └── reports/             # Admin-only sales summary endpoint
-└── test/server_test.dart    # Module and HTTP behavior through SarusTestClient
+│   ├── reports/             # Admin sales summary and streamed export
+│   └── assets/              # Public static files, uploads and raw channel demo
+├── test/                    # In-process and real HTTP integration tests
+└── .postman/                # Importable HTTP request collection
 ```
 
 Each module has a `router.dart` and `controller.dart`. Modules that expose a
@@ -56,6 +58,7 @@ examples only.
 | GET | `/` | Public | App and module overview |
 | GET | `/health` | Public | Built-in health check |
 | POST | `/auth/login` | Public | Issue a demo token by email |
+| POST | `/auth/login/form` | Public | Issue a token from URL-encoded `email` |
 | GET | `/auth/me` | Authenticated | Current session user |
 | GET | `/users` | Authenticated | List users |
 | GET | `/users/me` | Authenticated | Current user profile |
@@ -64,10 +67,43 @@ examples only.
 | GET | `/catalog/:id` | Public | Product details |
 | GET | `/orders` | Authenticated | List own orders (admins see all) |
 | POST | `/orders` | Authenticated | Create an order with `productId` and `quantity` |
+| WS | `/orders/live` | Authenticated | Stream order snapshots when visible orders change |
 | GET | `/admin/summary` | Admin | Counts and low stock summary |
 | PATCH | `/admin/products/:id/stock` | Admin | Set non-negative stock quantity |
 | GET | `/reports` | Admin | Order count |
 | GET | `/reports/sales` | Admin | Order count and total revenue |
+| GET | `/reports/export` | Admin | Stream order records as newline-delimited JSON |
+| GET, HEAD | `/assets/public/store-info.txt` | Public | Static asset with native caching and ranges |
+| POST | `/assets/upload` | Authenticated | Inspect multipart `label` and `file` (up to 1 MiB) |
+| POST | `/assets/inspect` | Authenticated | Count bytes in a bounded streaming request |
+| GET | `/assets/raw` | Public | Reference example of a native hijacked connection |
+
+## Native Relic features
+
+- Form login uses `request.urlEncodedForm()` with a small body limit.
+- Uploads use `request.multipartForm()` with native `FormLimits` and
+  `TempUploadStorage`. The endpoint reads the file, returns its metadata, and
+  disposes the form in `finally`. Uploads are temporary and never published
+  in the static asset directory.
+- `StaticHandler.directory()` serves only `lib/assets/public/`. Relic handles
+  HEAD, ETag validation, ranges and path containment.
+- `/assets/inspect` reads chunks with `request.read(maxLength: ...)` and
+  `/reports/export` returns them through `Response.stream()` using one JSON
+  record per line. Relic delegates oversized-body handling to its native
+  error boundary. With oversized chunked requests, the IO connection may
+  close before the client receives the 413 response.
+- `WebSocketUpgrade` sends the authenticated customer's initial order list
+  and pushes a fresh snapshot when that customer creates an order. Admins
+  receive all orders and updates. Relic handles the handshake, origin check
+  and shutdown. The demo cancels its order subscription on socket close.
+- `/assets/raw` is a reference for advanced `Hijack` usage. The callback owns
+  the returned byte channel and writes the complete HTTP reply itself.
+
+To try the live feed, open a WebSocket request in Postman at
+`ws://127.0.0.1:8080/orders/live` and add `Authorization: Bearer demo-user-token`
+as a handshake header. Create a customer order using the HTTP collection and
+watch for the updated snapshot. The default Relic origin policy rejects
+cross-origin browser connections, and the demo doesn't negotiate subprotocols.
 
 ## Environment and run
 
@@ -95,7 +131,10 @@ and shutting down the real entrypoint on SIGINT and SIGTERM.
 Import `.postman/Sarus Store API.postman_collection.json` and start the server.
 Requests use `http://127.0.0.1:8080`, the seeded record IDs, and the demo bearer
 tokens directly. Use the folders to exercise the user, catalog, order, admin,
-and report routes. The login requests demonstrate token issuance.
+and report routes. The login requests demonstrate token issuance. For the
+multipart request, select a local file in the `file` form field (for example,
+`lib/assets/public/store-info.txt`). The collection also includes static ranges,
+the streamed export, raw request inspection and the hijack reference route.
 
 ## Verify
 

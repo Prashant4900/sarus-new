@@ -6,7 +6,7 @@ import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/logging/sarus_logger.dart';
 
-/// Middleware that logs HTTP request method, path, status code, and latency.
+/// Logs request method, path, response status or upgrade result, and latency.
 class LoggingMiddleware extends SarusMiddleware {
   /// Creates a [LoggingMiddleware] writing activity logs to [logger].
   const new({SarusLogger? logger}) : logger = logger ?? const SarusLogger();
@@ -24,12 +24,24 @@ class LoggingMiddleware extends SarusMiddleware {
     try {
       final response = await next(request);
       stopwatch.stop();
-      _logOutcome(
-        request.method.value,
-        target,
-        response is Response ? response.statusCode : 101,
-        stopwatch.elapsedMilliseconds,
-      );
+      if (response is Response) {
+        _logOutcome(
+          request.method.value,
+          target,
+          response.statusCode,
+          stopwatch.elapsedMilliseconds,
+        );
+      } else {
+        // The native server validates upgrades and owns the raw response.
+        // Middleware only knows which result the application returned.
+        final outcome = response is WebSocketUpgrade
+            ? 'websocket upgrade'
+            : 'hijack';
+        logger.info(
+          '${request.method.value} $target -> $outcome '
+          '(${stopwatch.elapsedMilliseconds}ms)',
+        );
+      }
       return response;
     } on HttpException catch (error) {
       stopwatch.stop();

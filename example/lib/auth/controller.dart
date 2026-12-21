@@ -16,11 +16,22 @@ class AuthController extends SarusController {
   @override
   void routes(RelicRouter router) {
     router.post('/login', _login);
+    router.post('/login/form', _formLogin);
   }
 
   Future<Response> _login(Request request) async {
     final body = await request.jsonMap();
-    final email = body['email'];
+    return _issueToken(body['email']);
+  }
+
+  Future<Response> _formLogin(Request request) async {
+    final form = await request.urlEncodedForm(
+      limits: const FormLimits(maxBodySize: 4096, maxFieldSize: 1024),
+    );
+    return _issueToken(form.fields.get(const StringFormField('email')));
+  }
+
+  Response _issueToken(Object? email) {
     if (email is! String || email.isEmpty) {
       throw const BadRequestException('Field "email" is required.');
     }

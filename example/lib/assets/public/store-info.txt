@@ -1,0 +1,2 @@
+Sarus Store
+Sample public asset for native Relic static serving.

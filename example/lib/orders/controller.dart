@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:sarus/sarus.dart';
@@ -18,14 +19,42 @@ class OrdersController extends SarusController {
   @override
   void routes(RelicRouter router) {
     router.get('/', (request) {
-      final user = currentUser.get(request);
-      final userId = user['id'];
-      final orders = user['role'] == 'admin'
-          ? database.orders
-          : database.orders.where((order) => order['userId'] == userId);
-      return Response.json({'orders': orders.toList()});
+      return Response.json({
+        'orders': _visibleOrders(currentUser.get(request)),
+      });
     });
     router.post('/', _create);
+    router.get('/live', _live);
+  }
+
+  List<Map<String, Object?>> _visibleOrders(Map<String, Object?> user) {
+    return user['role'] == 'admin'
+        ? database.orders.toList()
+        : database.orders
+              .where((order) => order['userId'] == user['id'])
+              .toList();
+  }
+
+  WebSocketUpgrade _live(Request request) {
+    final user = currentUser.get(request);
+    return WebSocketUpgrade((socket) async {
+      void sendSnapshot() {
+        socket.trySendText(jsonEncode({'orders': _visibleOrders(user)}));
+      }
+
+      final subscription = database.orderChanges.listen((order) {
+        if (user['role'] == 'admin' || order['userId'] == user['id']) {
+          sendSnapshot();
+        }
+      });
+      try {
+        sendSnapshot();
+        // This feed is server-to-client. Consume incoming events until close.
+        await socket.events.drain<void>();
+      } finally {
+        await subscription.cancel();
+      }
+    });
   }
 
   Future<Response> _create(Request request) async {
@@ -55,7 +84,7 @@ class OrdersController extends SarusController {
       'status': 'processing',
       'createdAt': DateTime.now().toUtc().toIso8601String(),
     };
-    database.orders.add(order);
+    database.addOrder(order);
     return Response.json({'order': order}, statusCode: HttpStatus.created);
   }
 }

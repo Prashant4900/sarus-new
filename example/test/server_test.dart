@@ -39,6 +39,7 @@ void main() {
     setUp(() {
       app = App(config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})));
       client = SarusTestClient(app);
+      addTearDown(app.stop);
     });
 
     test('loads JSON fixtures and exposes module routes', () async {
@@ -49,7 +50,15 @@ void main() {
       expect(await root.readAsJson(), {
         'name': 'Sarus Store API',
         'environment': 'test',
-        'modules': ['auth', 'users', 'catalog', 'orders', 'admin', 'reports'],
+        'modules': [
+          'auth',
+          'users',
+          'catalog',
+          'orders',
+          'admin',
+          'reports',
+          'assets',
+        ],
       });
 
       final health = await client.get('/health');
@@ -151,7 +160,6 @@ void main() {
 
     test('serves the configured app over a real HTTP socket', () async {
       await app.start(host: InternetAddress.loopbackIPv4, port: 0);
-      addTearDown(app.stop);
 
       final http = HttpClient()..findProxy = (_) => 'DIRECT';
       addTearDown(http.close);
@@ -178,7 +186,6 @@ void main() {
 
     test('restarts on the same port with fresh seed data', () async {
       await app.start(host: '127.0.0.1', port: 0);
-      addTearDown(app.stop);
       final port = app.boundPort;
       final response = await client.post(
         '/orders',

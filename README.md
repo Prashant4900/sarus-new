@@ -22,7 +22,7 @@ dart run bin/server.dart
 PORT=3000 dart run bin/server.dart
 ```
 
-The [example app](example/README.md) includes six modules, seeded mock data,
+The [example app](example/README.md) includes seven modules, seeded mock data,
 demo authentication, integration tests, and a Postman collection. Start with
 `GET /`, `GET /health`, or `GET /catalog`.
 
@@ -99,7 +99,7 @@ Sarus provides:
 - In-process `SarusTestClient` using Relic's public adapter contracts. Use a network test for framing and upgrades.
 - CLI commands for project and module scaffolding, environment generation, hot restart and Docker builds.
 
-Use Relic's native `StaticHandler`, form processing, `WebSocketUpgrade`, `Hijack`, body streaming and server configuration APIs. See the [Relic documentation](https://docs.dartrelic.dev/) and the [migration plan](RELIC_MIGRATION_PLAN.md).
+Use Relic's native `StaticHandler`, form processing, `WebSocketUpgrade`, `Hijack`, body streaming and server configuration APIs. The example uses each of these APIs directly, including temporary upload cleanup, an authenticated live order feed and a streamed report. See the [example routes](example/README.md), [Relic documentation](https://docs.dartrelic.dev/) and the [migration plan](RELIC_MIGRATION_PLAN.md).
 
 ## Development
 

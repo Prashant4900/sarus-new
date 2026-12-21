@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Sarus Store API 1",
-    "description": "Requests for the six-module Sarus example app, preconfigured for the local server and seeded demo accounts.",
+    "description": "Requests for the seven-module Sarus example app, preconfigured for the local server and seeded demo accounts.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -194,6 +194,43 @@
                 "type": "text"
               }
             ]
+          },
+          "response": []
+        },
+        {
+          "name": "Login using form",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "http://127.0.0.1:8080/auth/login/form",
+              "protocol": "http",
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "port": "8080",
+              "path": [
+                "auth",
+                "login",
+                "form"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "email",
+                  "value": "sam@example.com",
+                  "type": "text"
+                }
+              ]
+            }
           },
           "response": []
         }
@@ -613,6 +650,245 @@
                 "type": "text"
               }
             ]
+          },
+          "response": []
+        },
+        {
+          "name": "Stream order export",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo-admin-token",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "http://127.0.0.1:8080/reports/export",
+              "protocol": "http",
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "port": "8080",
+              "path": [
+                "reports",
+                "export"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Assets",
+      "item": [
+        {
+          "name": "Public asset",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "http://127.0.0.1:8080/assets/public/store-info.txt",
+              "protocol": "http",
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "port": "8080",
+              "path": [
+                "assets",
+                "public",
+                "store-info.txt"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Asset headers",
+          "request": {
+            "method": "HEAD",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "http://127.0.0.1:8080/assets/public/store-info.txt",
+              "protocol": "http",
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "port": "8080",
+              "path": [
+                "assets",
+                "public",
+                "store-info.txt"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Asset byte range",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Range",
+                "value": "bytes=0-4",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "http://127.0.0.1:8080/assets/public/store-info.txt",
+              "protocol": "http",
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "port": "8080",
+              "path": [
+                "assets",
+                "public",
+                "store-info.txt"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Inspect multipart upload",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo-user-token",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "http://127.0.0.1:8080/assets/upload",
+              "protocol": "http",
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "port": "8080",
+              "path": [
+                "assets",
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "label",
+                  "value": "store information",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Select example/lib/assets/public/store-info.txt or any local file up to 1 MiB for the file field."
+          },
+          "response": []
+        },
+        {
+          "name": "Inspect streamed body",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/octet-stream",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer demo-user-token",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "http://127.0.0.1:8080/assets/inspect",
+              "protocol": "http",
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "port": "8080",
+              "path": [
+                "assets",
+                "inspect"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "Sample upload bytes"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Raw connection demo",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "http://127.0.0.1:8080/assets/raw",
+              "protocol": "http",
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "port": "8080",
+              "path": [
+                "assets",
+                "raw"
+              ]
+            }
           },
           "response": []
         }
