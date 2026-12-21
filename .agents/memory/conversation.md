@@ -5090,3 +5090,544 @@ can you export all conversation here as memory folder?
 
 
 ---
+
+---
+
+## Codex conversation `01a298b9-c453-7ad1-a751-90b898e0e021` — 2026-12-21
+
+- **Conversation ID:** `01a298b9-c453-7ad1-a751-90b898e0e021`
+- **Agent:** codex
+- **Messages:** 7 user, 6 assistant
+- **Source:** `/Users/abc/.codex/sessions/2026/12/21/rollout-2026-12-21T18-40-41-01a298b9-c453-7ad1-a751-90b898e0e021.jsonl`
+
+> Includes user requests and final assistant responses. Tool payloads, injected instructions, and internal reasoning are excluded.
+
+---
+
+### User (`2026-12-21T13:11:03.455Z`)
+
+hey read and analysis this project you will find all context under agent
+
+---
+
+### Assistant (`2026-12-21T13:12:00.970Z`)
+
+Hey, I've read the project, its shared agent memory, architectural decisions, roadmap, and current implementation.
+
+## My understanding of Sarus
+
+Sarus is a lightweight, general-purpose Dart backend framework with a moderately structured, class-based architecture.
+
+Your design philosophy is clear.
+
+- Keep the framework independent of existing HTTP frameworks.
+- Hide low-level server complexity behind simple public APIs.
+- Support modular applications without enforcing a rigid folder structure.
+- Keep boilerplate and dependencies minimal.
+- Provide first-class developer tooling through the CLI.
+
+## Current architecture
+
+| Package | Responsibility |
+|---|---|
+| `sarus` | Core HTTP framework |
+| `sarus_cli` | Scaffolding, development, environment generation and deployment |
+| `sarus_lint` | Coding conventions for Sarus applications |
+| `example` | Reference application |
+
+The framework already includes routing, scoped middleware, typed environment configuration, streaming, WebSockets, rate limiting, structured logging, static file serving and in-memory testing.
+
+## My assessment
+
+Sarus has progressed beyond the initial prototype. All seven core development phases are marked complete, and the architecture is consistent with your original goals.
+
+The remaining work primarily concerns release readiness, deployment tooling, documentation alignment and further framework refinement.
+
+## Verified project status
+
+I ran `make check` against the current checkout.
+
+| Check | Result |
+|---|---|
+| Formatting | Passed |
+| Static analysis | Passed |
+| Core tests | 64 passed |
+| CLI tests | 20 passed |
+| Lint tests | 1 passed |
+
+The working tree is clean. No project files were modified.
+
+I've also familiarized myself with the historical decisions in [agent memory](.agents/memory/summary.md), the [roadmap](PHASES.md), and the [pending release tasks](TODO.md).
+
+We can continue development from the existing context.
+
+---
+
+### User (`2026-12-21T13:14:25.612Z`)
+
+okay now what your thought on current framework, is their anything important we are missing or anything we can improve? just discussion no development yet
+
+---
+
+### Assistant (`2026-12-21T13:14:56.203Z`)
+
+Honestly, I think Sarus has a strong foundation. It occupies a good middle ground between a minimal HTTP library and a structured backend framework like NestJS.
+
+At this stage, I would focus on **production reliability and developer experience** before significantly expanding the framework.
+
+## 1. Important improvements to the existing core
+
+| Improvement | Priority | Why |
+|---|---|---|
+| Application lifecycle hooks | High | Clean up database connections, background workers and other resources during shutdown |
+| Middleware error handling | High | Ensure request IDs and security headers are preserved on error responses |
+| HTTP routing consistency | High | Endpoint-based routes currently have incomplete `405` and `Allow` header behavior |
+| True request streaming | High | `Request.byteStream()` currently buffers the entire body in memory |
+| Reverse proxy support | High | Correctly identify client IPs behind trusted proxies and load balancers |
+| Health and readiness checks | Medium | Allow applications to report dependency availability |
+| Structured request logging | Medium | Include request IDs, status codes and response times as individual structured fields |
+| Request cancellation | Medium | Allow handlers to cooperate with timeouts and client disconnections |
+
+Most of these are improvements to capabilities Sarus already provides.
+
+### Application lifecycle
+
+We currently have `setup()`, which is useful for initializing dependencies. I would add a corresponding shutdown hook.
+
+```dart
+class App extends SarusApplication {
+  @override
+  Future<void> setup() async {
+    await database.connect();
+  }
+
+  @override
+  Future<void> dispose() async {
+    await database.close();
+  }
+}
+```
+
+This would make resource management significantly cleaner.
+
+## 2. Important missing features
+
+### Request validation and typed payloads
+
+Currently, developers can parse JSON, query parameters and form data, but application-level validation is largely manual.
+
+I would explore a lightweight, optional validation system for:
+
+- Request bodies
+- Query parameters
+- Path parameters
+- Consistent validation error responses
+
+This is particularly important for API development and could become one of the framework's strongest developer experience features.
+
+### OpenAPI and API documentation
+
+Automatic API documentation would complement our class-based endpoints nicely.
+
+Ideally, developers could optionally describe their request models, response models and authentication requirements, allowing Sarus to generate an OpenAPI specification.
+
+### Authentication utilities
+
+We already have bearer token and basic authentication helpers. We could extend that foundation with:
+
+- Reusable authentication middleware
+- Typed authenticated user context
+- Signed cookies
+- Authorization and permission middleware
+
+Applications could continue using their preferred authentication providers.
+
+### Server-Sent Events (SSE)
+
+We already support streamed responses, so adding a dedicated SSE helper would be a relatively small improvement for real-time applications.
+
+## 3. Developer tooling improvements
+
+The CLI is in good shape for this stage. Some useful future additions could be:
+
+| Feature | Purpose |
+|---|---|
+| `sarus routes` | Display all registered routes, HTTP methods and middleware |
+| `sarus doctor` | Diagnose project and environment configuration |
+| `sarus dev` improvements | Better restart diagnostics and failure recovery |
+| OpenAPI generation | Generate API specifications from application definitions |
+
+I particularly like the idea of `sarus routes` because of our modular router architecture.
+
+## 4. Features I would keep outside the core
+
+To preserve the lightweight architecture, these could eventually be optional ecosystem packages.
+
+- ORM and database integrations
+- Dependency injection containers
+- Task queues and schedulers
+- Distributed caching
+- Email services
+- Authentication provider integrations
+- Template rendering engines
+
+Dart already provides a language and package ecosystem capable of supporting these independently.
+
+## 5. My suggested roadmap
+
+| Phase | Focus |
+|---|---|
+| 8 | Core reliability and lifecycle improvements |
+| 9 | Request validation and typed models |
+| 10 | API documentation and route introspection |
+| 11 | Authentication and real-time utilities |
+| 12 | Performance benchmarking and release preparation |
+
+**My recommendation is to start with Phase 8.** The existing feature set is already sufficient for building real backend applications. Strengthening its runtime behavior now will give us a more reliable foundation for everything we add later.
+
+No development changes have been made.
+
+---
+
+### User (`2026-12-21T13:17:35.183Z`)
+
+okay, my thinking also same like focus on user accessability as of now but i have one issue as of now
+
+since i design code backend engine from zero i think it have lot's of issue and maybe doesn't not meet actual stander as backend server or maybe cause issue in future?
+
+what you think on that and how you handle that part
+
+---
+
+### Assistant (`2026-12-21T13:17:46.325Z`)
+
+Yes, this is a valid concern. Building directly on `dart:io` gives us control over the framework, but it also makes us responsible for the correctness of everything above the HTTP transport layer.
+
+Dart's `HttpServer` already handles much of the low-level HTTP protocol. Our responsibility lies primarily in routing, request and response handling, middleware, connection lifecycle and error handling.
+
+## How I would handle this
+
+Before adding more features, I would conduct a dedicated **core framework audit** covering five areas.
+
+| Area | What we should evaluate |
+|---|---|
+| HTTP compliance | Methods, status codes, headers, caching and streaming |
+| Security | Malformed input, request limits, path traversal and proxy handling |
+| Reliability | Concurrent requests, shutdown, timeouts and resource cleanup |
+| Performance | Routing speed, memory consumption and request throughput |
+| API design | Consistency, extensibility and ease of use |
+
+## Use mature frameworks as references
+
+We already have four reference repositories locally under `.references/`.
+
+| Framework | What I would study |
+|---|---|
+| Shelf | HTTP handling and middleware correctness |
+| Dart Frog | Developer experience and HTTP abstractions |
+| Relic | Routing, performance and request lifecycle |
+| Serverpod | Production architecture and resource management |
+
+We can examine how these frameworks handle difficult scenarios, compare them against Sarus and adopt proven patterns while maintaining our own architecture.
+
+## Testing beyond normal usage
+
+Our 64 core tests are a good starting point. I would expand coverage specifically around edge cases.
+
+- Concurrent and interrupted requests
+- Large request bodies and file uploads
+- Malformed headers and URLs
+- Slow clients
+- Middleware failures
+- Memory consumption under sustained traffic
+- Graceful shutdown with active connections
+
+I would also introduce a repeatable benchmark suite to compare Sarus with Shelf and Relic under equivalent workloads.
+
+## My recommendation
+
+I would make the next phase entirely about **core framework auditing and hardening**:
+
+1. Review every core subsystem.
+2. Compare implementation patterns against mature frameworks and HTTP specifications.
+3. Document findings with severity and proposed fixes.
+4. Fix confirmed issues incrementally.
+5. Verify correctness and performance.
+
+I wouldn't consider the audit a reason to rewrite the engine. The current architecture is reasonable, and we can evaluate each component based on evidence.
+
+This would give us a much more dependable foundation before investing heavily in developer-facing features.
+
+---
+
+### User (`2026-12-21T13:23:41.196Z`)
+
+i'm thinking rather then develop everything what if we can take core engine from relic? i means serverpod also using as it base engine so maybe we can also use that?
+
+or maybe we can use some part for relic rather then entire framework? so we can keep our focus on more DX rather then reinvent the tyer again which relic already did
+
+---
+
+### Assistant (`2026-12-21T13:24:14.515Z`)
+
+I actually think this could be a better long-term direction for Sarus, especially while we're still early in development.
+
+I've reviewed the local Relic and Serverpod source code. Serverpod itself uses `RelicApp` internally and delegates HTTP serving to Relic's adapters.
+
+We could follow a similar architectural approach.
+
+## 1. Relic is already modular
+
+Relic separates its implementation into multiple packages.
+
+| Package | Responsibility |
+|---|---|
+| `relic_core` | HTTP abstractions, routing, middleware, headers and server lifecycle |
+| `relic_io` | Dart `HttpServer` transport adapter, static files and upload storage |
+| `relic_headers` | HTTP header infrastructure |
+| `relic_native` | Zig-based native HTTP transport |
+| `relic` | Convenience package combining `relic_core` and `relic_io` |
+
+This means we can adopt the core engine without requiring the native transport.
+
+## 2. Proposed Sarus architecture
+
+```mermaid
+flowchart TD
+    A[User Application] --> B[Sarus Framework]
+    B --> C[Relic Core]
+    C --> D[Relic IO]
+    D --> E[Dart HttpServer]
+    C -. Future option .-> F[Relic Native]
+```
+
+### Sarus responsibilities
+
+- Class-based applications, routers, controllers and endpoints
+- Developer-friendly public APIs
+- Configuration and environment management
+- Request validation
+- Authentication utilities
+- API documentation
+- CLI and project scaffolding
+- Testing experience
+
+### Relic responsibilities
+
+- HTTP request and response processing
+- Routing engine
+- Header parsing
+- Body streaming
+- WebSocket handling
+- Connection management
+- Server lifecycle and graceful shutdown
+
+## 3. Our available approaches
+
+| Approach | Maintenance | Control |
+|---|---|---|
+| Continue developing our own engine | High | Full |
+| Adopt individual Relic components | Medium | High |
+| Use Relic as the underlying engine | Low | High at the framework level |
+| Fork Relic | High | Full |
+
+**I prefer using Relic as the underlying engine**, with thin Sarus abstractions wherever they improve developer experience.
+
+## 4. What happens to our existing code?
+
+We could retain the application-facing style we have already designed.
+
+```dart
+class UserController extends SarusController {
+  @override
+  void routes(SarusRouter router) {
+    router.get('/users', (request) {
+      return Response.json({'users': []});
+    });
+  }
+}
+```
+
+Internally, Sarus would translate route registrations and delegate request processing to Relic.
+
+We would need to carefully evaluate our current `Request`, `Response`, middleware and routing APIs because some expose `dart:io` types directly. Those are the main migration challenges.
+
+## 5. Why I like this direction
+
+Relic's team can concentrate on HTTP engine correctness, protocol improvements and performance. We can concentrate on making Dart backend development accessible and productive.
+
+We could also benefit from future improvements to Relic through dependency upgrades.
+
+There would naturally be some dependency and compatibility maintenance, and we should verify performance and behavioral differences before committing to the architecture.
+
+## My recommendation
+
+Since Sarus is still in early development, this is probably the best time to consider the change.
+
+I would first conduct a technical feasibility study of integrating Relic, mapping every existing Sarus subsystem to its corresponding Relic capability. That would help us determine which portions of our engine can be replaced and which genuinely provide value.
+
+Sarus could become a **developer-focused, structured Dart backend framework powered by Relic**. I think that is a strong direction for the project.
+
+---
+
+### User (`2026-12-21T13:27:23.955Z`)
+
+okay so let do a proper analysis of relic and our current implementation, check what we can replace and what we need to keep in sarus, also make a proper migration plan but no development yet
+
+---
+
+### Assistant (`2026-12-21T13:30:41.652Z`)
+
+I've completed a source-level comparison of Sarus, Relic 2.1.1 and Serverpod, and prepared a detailed migration plan.
+
+**[Read the complete Relic migration plan](RELIC_MIGRATION_PLAN.md)**
+
+My recommendation is to adopt Relic as the underlying HTTP engine and position Sarus as a developer-focused backend framework.
+
+## 1. Proposed architecture
+
+```mermaid
+flowchart TD
+    A[User Application] --> B[Sarus Framework]
+    B --> C[Relic Core]
+    C --> D[Relic IO]
+    D --> E[Dart HttpServer]
+    C -. Future option .-> F[Relic Native]
+```
+
+Relic already provides separate packages for HTTP processing, routing, headers and transport adapters. Its standard I/O adapter is the best starting point for Sarus. [Relic 2.1.1](https://pub.dev/packages/relic/versions/2.1.1)
+
+## 2. What we can replace
+
+| Current Sarus implementation | Relic replacement |
+|---|---|
+| HTTP server engine | `RelicServer` |
+| Connection management | `IOAdapter` |
+| Custom path trie | `RelicRouter` |
+| Request body processing | `Body` |
+| Response writing | `Response` and `Result` |
+| HTTP header processing | `Headers` |
+| Multipart parser | Relic form utilities |
+| Static file engine | `StaticHandler` |
+| WebSocket engine | `WebSocketUpgrade` |
+| Graceful network shutdown | `RelicServer.close()` |
+
+This would substantially reduce the amount of HTTP infrastructure we maintain ourselves.
+
+## 3. What Sarus should keep
+
+| Component | Decision |
+|---|---|
+| `SarusApplication` | Keep |
+| `SarusRouter` | Keep class-based API |
+| `SarusController` | Keep |
+| `SarusEndpoint` | Keep |
+| `SarusMiddleware` | Keep |
+| Request and response convenience APIs | Simplify using Relic internally |
+| Configuration and typed environment system | Keep |
+| Logging and rate limiting | Keep |
+| `SarusTestClient` | Keep and integrate with Relic |
+| `sarus_cli` | Keep |
+| `sarus_lint` | Keep |
+
+These components form the identity and developer experience of Sarus.
+
+## 4. Important findings
+
+The migration is feasible, but several areas require careful decisions.
+
+| Area | Finding | Complexity |
+|---|---|---|
+| Routing | Wildcard precedence and method matching differ between the frameworks | High |
+| Request bodies | Sarus caches bodies while Relic uses single-read bodies with real streaming | High |
+| Raw HTTP access | Some Sarus APIs expose `dart:io` objects directly | Medium |
+| WebSockets | Relic's reviewed public API lacks Sarus's current subprotocol selection and custom upgrade headers | High |
+| Static files | Relic provides richer HTTP range handling, while Sarus offers additional SPA and default-document conveniences | Medium |
+| Testing | Relic uses in-process adapters to construct synthetic requests | Medium |
+| CLI and environment | Minimal engine-related changes required | Low |
+
+The WebSocket and routing differences are the most important compatibility issues identified.
+
+## 5. Migration roadmap
+
+| Phase | Objective |
+|---|---|
+| M0 | Finalize architecture and compatibility decisions |
+| M1 | Build an isolated feasibility prototype |
+| M2 | Migrate request and response primitives |
+| M3 | Integrate Relic routing and middleware |
+| M4 | Migrate server lifecycle and in-memory testing |
+| M5 | Migrate static serving, uploads and WebSockets |
+| M6 | Remove redundant engine code and dependencies |
+| M7 | Run comprehensive correctness and performance verification |
+
+The detailed plan includes acceptance criteria for every phase and a subsystem-by-subsystem compatibility assessment.
+
+## 6. My final assessment
+
+I would proceed with this direction. Since Sarus is still early in development, we have an opportunity to simplify the underlying implementation while preserving the application architecture we've already designed.
+
+It also gives us more time to concentrate on validation, OpenAPI, authentication, CLI improvements and developer experience.
+
+**No development has started.** The only addition is the migration planning document. No source code or dependencies have been changed.
+
+---
+
+### User (`2026-12-21T13:32:48.513Z`)
+
+also why relic_core not relic itself? what different in both packages
+
+---
+
+### Assistant (`2026-12-21T13:32:57.637Z`)
+
+Actually, for Sarus, I would prefer using the **`relic` package directly**.
+
+## Package differences
+
+| Package | Purpose |
+|---|---|
+| `relic_core` | HTTP abstractions, routing, middleware, headers and server lifecycle |
+| `relic_io` | Dart I/O transport, static files and upload storage |
+| `relic` | Combines and re-exports `relic_core` and `relic_io` |
+| `relic_native` | Optional native HTTP transport powered by Zig |
+
+## Dependency structure
+
+```mermaid
+flowchart TD
+    A[relic] --> B[relic_core]
+    A --> C[relic_io]
+    C --> B
+    D[relic_native] --> B
+    B --> E[relic_headers]
+```
+
+Using `relic_core` alone would require us to provide a transport adapter or install `relic_io` separately.
+
+Using `relic` gives us both through one dependency and import.
+
+```yaml
+dependencies:
+  relic: ^2.1.1
+```
+
+```dart
+import 'package:relic/relic.dart';
+```
+
+## My recommendation for Sarus
+
+Use `relic` directly. It provides the complete standard HTTP engine we need with simpler dependency management.
+
+The separate `relic_core` package becomes particularly useful when building custom transport adapters or platform-independent HTTP libraries.
+
+This is also the approach Serverpod takes in its package manifest.
+
+[Relic](https://pub.dev/packages/relic/versions/2.1.1) · [Relic Core](https://pub.dev/packages/relic_core/versions/2.1.1)
+
+---
+
+### User (`2026-12-21T13:33:58.845Z`)
+
+okay so till now update the conversation
