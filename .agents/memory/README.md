@@ -1,6 +1,6 @@
 # Project Conversation Memory
 
-Exported from Antigravity conversation `1e398bc5-eb28-419f-8807-3e401a19933e` and Codex conversation `01a298b9-c453-7ad1-a751-90b898e0e021`.
+Exported from Antigravity conversation `1e398bc5-eb28-419f-8807-3e401a19933e` and Codex conversations `01a298b9-c453-7ad1-a751-90b898e0e021` and `01a298e8-ee72-7352-b715-ad2816033d16`.
 
 ## Contents
 
@@ -19,10 +19,11 @@ Exported from Antigravity conversation `1e398bc5-eb28-419f-8807-3e401a19933e` an
 | 2026-12-18 | 49 | 45 | [`sessions/2026-12-18.md`](./sessions/2026-12-18.md) |
 | 2026-12-21 | 2 | 1 | [`sessions/2026-12-21.md`](./sessions/2026-12-21.md) |
 | 2026-12-21 (Codex) | 10 | 9 | [`sessions/2026-12-21-codex.md`](./sessions/2026-12-21-codex.md) |
+| 2026-12-21 (Codex, continued) | 8 | 7 | [`sessions/2026-12-21-codex-relic-redesign.md`](./sessions/2026-12-21-codex-relic-redesign.md) |
 
 ## Notes
 
 - Antigravity raw JSONL transcripts remain at `/Users/abc/.gemini/antigravity-cli/brain/1e398bc5-eb28-419f-8807-3e401a19933e/.system_generated/logs`.
-- Codex raw JSONL transcript is recorded in the [Codex conversation summary](conversations/01a298b9-c453-7ad1-a751-90b898e0e021.md).
+- Codex raw JSONL transcripts are recorded in the [original](conversations/01a298b9-c453-7ad1-a751-90b898e0e021.md) and [continued](conversations/01a298e8-ee72-7352-b715-ad2816033d16.md) conversation summaries.
 - Includes the Antigravity and Codex conversations listed above; tool call payloads and internal thinking traces are omitted.
 - Review before committing if you plan to push this folder to a public repository.
