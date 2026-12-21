@@ -36,8 +36,8 @@ globally, while its configured CORS policy is applied by Sarus.
 At application setup, `lib/data/users.json`, `lib/data/products.json`, and
 `lib/data/orders.json` are decoded into mutable in-memory collections. Creating an
 order reduces product stock and adds an order; admin stock updates mutate the
-same store. All changes reset when the process restarts. No database service or
-additional package is needed.
+same store. The application clears its records in `dispose()` and reloads the
+fixtures on restart. No database service or additional package is needed.
 
 Login accepts the seeded email addresses:
 
@@ -85,6 +85,10 @@ dart run bin/server.dart
 
 The server listens on `HOST` and `PORT` (`0.0.0.0:8080` by default). `sarus
 dev` runs it with hot restart when the CLI is activated.
+
+The example exercises `setup()` and `dispose()` using the mock database.
+Its integration tests cover restarting on the same port with fresh fixtures
+and shutting down the real entrypoint on SIGINT and SIGTERM.
 
 ## Postman
 

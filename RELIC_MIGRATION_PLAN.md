@@ -11,7 +11,7 @@ Sarus is an opinionated backend starter and tooling layer. The public Relic pack
 | M1 | Complete | Isolated Relic 2.1.1 feasibility tests and benchmark. See [results](tool/relic_feasibility/README.md). |
 | M2 | Revised | Native Relic Request, Response, Body, Headers and Result; removed the former compatibility implementations. Response constructors delegate to native Relic bodies; native request extensions provide JSON decoding. |
 | M3 | Complete | Native Relic groups and endpoint method registrations, declaration-order middleware, global application error boundaries, explicit OPTIONS/HEAD, route conflicts, and native result interoperability. |
-| M4 | Integrated foundation | RelicServer with IOAdapter and public native handler. Lifecycle, TLS and upgrade behavior require release-level review. |
+| M4 | Complete | Native RelicServer and IOAdapter lifecycle, paired application setup/disposal, startup rollback, concurrent start/stop, restart, signal handling, TLS, shared port binding and upgrade shutdown verified. |
 | M5 | Native APIs adopted | Form, static file, WebSocket and hijack handling are available directly from Relic. Specialized templates and use-case verification remain. |
 | M6 | Ongoing | Simplify application configuration and project templates, verify generated apps, remove obsolete dependencies and API references. |
 | M7 | Pending | Release hardening, deployment verification and new benchmark. |
@@ -25,6 +25,7 @@ Sarus is an opinionated backend starter and tooling layer. The public Relic pack
 - Relic context properties replace request-local storage helpers. Relic bodies use a single-consumption contract. Use explicit `maxLength` for body readers and native form limits for uploads.
 - Use native `StaticHandler`, `FormData`, `WebSocketUpgrade` and `Hijack`. Removed custom server, raw I/O response writer, legacy header adapters, and protocol compatibility helpers. Relic's WebSocket subprotocol and upgrade-header limitations from M1 still apply.
 - `SarusTestClient` constructs native exchanges through Relic's public adapter interface. Wire-level framing, WebSocket and hijack tests use a real socket.
+- `SarusApplication.setup()` and `dispose()` manage application dependencies. Start/stop coordinate application initialization and cleanup; native `RelicServer.close(force:, grace:)` handles network shutdown. The standard Dart bind APIs preserve string hostname overrides and native TLS/shared binding. Use `app.stop()` to release application resources, then restart if needed. Forced closure does not cancel application futures. M4 validates HTTPS, listener reuse, graceful and forced closure, WebSocket going-away and hijack shutdown. The store example validates real process signal handling and fresh seed data on restart.
 
 ## Verification
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -174,5 +175,79 @@ void main() {
         },
       });
     });
+
+    test('restarts on the same port with fresh seed data', () async {
+      await app.start(host: '127.0.0.1', port: 0);
+      addTearDown(app.stop);
+      final port = app.boundPort;
+      final response = await client.post(
+        '/orders',
+        headers: {HttpHeaders.authorizationHeader: 'Bearer demo-user-token'},
+        json: {'productId': 'prd_001', 'quantity': 3},
+      );
+      expect(response.statusCode, HttpStatus.created);
+      expect(app.database.orders, hasLength(3));
+
+      await app.stop();
+      expect(app.isRunning, isFalse);
+      expect(app.database.orders, isEmpty);
+      await app.start(host: '127.0.0.1', port: port);
+      final http = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(() => http.close(force: true));
+      final request = await http.getUrl(
+        Uri.parse('http://127.0.0.1:$port/orders'),
+      );
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer demo-user-token',
+      );
+      final orders = await request.close();
+      expect(orders.statusCode, HttpStatus.ok);
+      final body = jsonDecode(await utf8.decodeStream(orders)) as Map;
+      expect(body['orders'], hasLength(2));
+      expect(app.database.products.first['stock'], 40);
+    });
   });
+
+  for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
+    test('server entrypoint shuts down on $signal', () async {
+      const timeout = Duration(seconds: 15);
+      final process = await Process.start(
+        Platform.resolvedExecutable,
+        ['run', 'bin/server.dart'],
+        environment: {'HOST': '127.0.0.1', 'PORT': '0'},
+      );
+      addTearDown(() => process.kill(ProcessSignal.sigkill));
+      final errors = process.stderr.transform(utf8.decoder).join();
+      final ready = Completer<int>();
+      final logs = <String>[];
+      final drained = process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .forEach((line) {
+            logs.add(line);
+            final match = RegExp(
+              r'Sarus server listening on 127\.0\.0\.1:(\d+)',
+            ).firstMatch(line);
+            if (match != null && !ready.isCompleted) {
+              ready.complete(int.parse(match[1]!));
+            }
+          });
+      final port = await ready.future.timeout(timeout);
+      final http = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(() => http.close(force: true));
+      final request = await http.getUrl(
+        Uri.parse('http://127.0.0.1:$port/health'),
+      );
+      final response = await request.close();
+      expect(response.statusCode, HttpStatus.ok);
+      await response.drain<void>();
+
+      expect(process.kill(signal), isTrue);
+      final code = await process.exitCode.timeout(timeout);
+      await drained.timeout(timeout);
+      expect(code, 0, reason: await errors);
+      expect(logs, contains(contains('Sarus server stopped.')));
+    }, skip: Platform.isWindows);
+  }
 }

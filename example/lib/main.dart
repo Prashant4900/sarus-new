@@ -50,6 +50,9 @@ class App extends SarusApplication {
   Future<void> setup() => database.loadSeedData();
 
   @override
+  void dispose() => database.clear();
+
+  @override
   void routes(RelicRouter router) {
     router.get('/', (_) {
       return Response.json({

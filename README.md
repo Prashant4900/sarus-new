@@ -22,13 +22,9 @@ dart run bin/server.dart
 PORT=3000 dart run bin/server.dart
 ```
 
-Example endpoints:
-
-- `GET /` — `200 OK` (`application/json`): `{"message":"Hello from Sarus!","env":"development"}`
-- `GET /health` — `200 OK` (`application/json`): `{"status":"ok"}`
-- `POST /auth/login` — `200 OK` (`application/json`): `{"token":"dev-token","email":"..."}`
-- `GET /auth/me` (`Authorization: Bearer dev-token`) — `200 OK` (`application/json`): `{"user":"demo-user"}`
-- Any other route — `404 Not Found` (`application/json`): `{"error":"Not Found"}`
+The [example app](example/README.md) includes six modules, seeded mock data,
+demo authentication, integration tests, and a Postman collection. Start with
+`GET /`, `GET /health`, or `GET /catalog`.
 
 ## Library Usage
 
@@ -70,6 +66,30 @@ class UsersController extends SarusController {
 Use `SarusMiddleware` or Relic's `MiddlewareObject` in class-based middleware lists. Native functional middleware can be registered with `router.use`. Lists run in declaration order and responses unwind in reverse order. Application middleware runs on every request, including 404 and 405 responses. Router and controller middleware scopes follow the URL prefix, including other registrations sharing that prefix. Endpoint middleware applies only to that endpoint's declared handlers. Relic handles path precedence, wildcard conflicts, route parameters, duplicate methods, `Allow`, and `HEAD` fallback.
 
 Application CORS configuration supplies OPTIONS fallback for routes without an explicit OPTIONS match. Explicit OPTIONS handlers retain their response status. Sarus application exceptions and unexpected application errors are recovered inside the global middleware pipeline; native Relic protocol, form and body-limit errors remain under Relic's error handling.
+
+### Application lifecycle
+
+Override `setup()` to initialize services and `dispose()` to release them.
+Sarus initializes the handler once per application lifecycle and shares it
+between the network server and `SarusTestClient`. Startup failures dispose
+partial resources so a subsequent start can retry. Implementations of
+`dispose()` should tolerate incomplete setup.
+
+`Sarus.start(App())` starts the application using `HOST` and `PORT` overrides
+and closes it on SIGINT or SIGTERM. For manual control, use `app.start()` and
+`await app.stop()`. The returned native `RelicServer` exposes `port` and
+`connectionsInfo()`. Use `app.stop()` to release application resources as
+well as network connections. Concurrent stop calls share the first call's
+shutdown policy. After shutdown completes, the same application can start
+again and run setup afresh.
+
+Override `host`, `port`, `securityContext`, `shared`, and
+`shutdownGracePeriod` as needed. Relic manages HTTP connection draining,
+WebSocket going-away closes, hijacked channels and forced closure. By default
+graceful shutdown waits for active exchanges. Set a grace period to bound
+the wait, or use `app.stop(force: true)` for immediate connection closure.
+Forced shutdown cannot cancel arbitrary Dart futures already executing in
+application handlers.
 
 Sarus provides:
 

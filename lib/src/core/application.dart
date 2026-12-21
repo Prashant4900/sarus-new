@@ -15,8 +15,9 @@ abstract class SarusApplication {
   RelicServer? _server;
   Future<Handler>? _handler;
   Future<RelicServer>? _starting;
+  Future<void>? _stopping;
 
-  /// Default bind address.
+  /// Default bind address as a hostname string or [InternetAddress].
   Object get host => InternetAddress.anyIPv4;
 
   /// Default bind port.
@@ -37,7 +38,7 @@ abstract class SarusApplication {
   /// Allow multiple isolates to share a port.
   bool get shared => false;
 
-  /// Graceful shutdown deadline.
+  /// Graceful shutdown deadline. `null` waits for active exchanges to finish.
   Duration? get shutdownGracePeriod => null;
 
   /// Global application middleware.
@@ -55,8 +56,17 @@ abstract class SarusApplication {
   /// Bound network port.
   int get boundPort => _server?.port ?? port;
 
-  /// Initializes application dependencies.
+  /// Initializes application dependencies before building the handler.
+  ///
+  /// Runs once per application lifecycle, including in-process tests.
   FutureOr<void> setup() {}
+
+  /// Releases application dependencies after the server has closed.
+  ///
+  /// Also runs when initialization or startup fails, so implementations
+  /// should tolerate partially initialized resources. A forced shutdown
+  /// may leave application futures running after their connections close.
+  FutureOr<void> dispose() {}
 
   /// Registers root routes using native Relic routing.
   void routes(RelicRouter router) {}
@@ -77,6 +87,17 @@ abstract class SarusApplication {
 
   /// Returns the initialized native Relic handler.
   Future<Handler> buildHandler() async {
+    // If startup owns initialization, wait for its success or rollback
+    // before handing the handler to another caller.
+    final starting = _starting;
+    if (_stopping == null && starting != null) await starting;
+    if (_stopping != null) {
+      throw StateError('Application is stopping.');
+    }
+    return await _prepareHandler();
+  }
+
+  Future<Handler> _prepareHandler() async {
     final pending = _handler ??= _buildHandler();
     try {
       return await pending;
@@ -87,7 +108,16 @@ abstract class SarusApplication {
   }
 
   Future<Handler> _buildHandler() async {
-    await setup();
+    try {
+      await setup();
+      return _createHandler();
+    } on Object {
+      await _disposeAfterFailure();
+      rethrow;
+    }
+  }
+
+  Handler _createHandler() {
     final router = RelicRouter();
     routes(router);
     controllers.forEach(router.inject);
@@ -147,8 +177,8 @@ abstract class SarusApplication {
 
   /// Starts the native Relic server.
   Future<RelicServer> start({Object? host, int? port}) async {
-    if (_server != null || _starting != null) {
-      throw StateError('Application is already starting or running.');
+    if (_server != null || _starting != null || _stopping != null) {
+      throw StateError('Application is already starting, running or stopping.');
     }
     final starting = _starting = _start(host ?? this.host, port ?? this.port);
     try {
@@ -159,28 +189,82 @@ abstract class SarusApplication {
   }
 
   Future<RelicServer> _start(Object host, int port) async {
-    final handler = await buildHandler();
-    final server = RelicServer(() async {
+    final handler = await _prepareHandler();
+    try {
       final context = securityContext;
+      // Relic's IOAdapter.bind accepts InternetAddress only. Dart also
+      // resolves hostname strings and scoped addresses for HOST overrides.
       final socket = context == null
           ? await HttpServer.bind(host, port, shared: shared)
           : await HttpServer.bindSecure(host, port, context, shared: shared);
-      return IOAdapter(socket);
-    });
-    await server.mountAndStart(handler);
-    return _server = server;
+      final server = RelicServer(() => IOAdapter(socket));
+      try {
+        await server.mountAndStart(handler);
+      } on Object {
+        await server.close(force: true);
+        rethrow;
+      }
+      return _server = server;
+    } on Object {
+      await _disposeAfterFailure();
+      _handler = null;
+      rethrow;
+    }
   }
 
-  /// Closes the native Relic server.
+  Future<void> _disposeAfterFailure() async {
+    try {
+      await dispose();
+    } on Object catch (error, stackTrace) {
+      logger.error('Failed to dispose application.', error, stackTrace);
+    }
+  }
+
+  /// Closes the native Relic server and disposes application resources.
+  ///
+  /// Concurrent calls wait for the same shutdown. The first call selects
+  /// the shutdown policy. Wait for shutdown to complete before restarting.
+  /// Finish any in-process requests before calling this method.
   Future<void> stop({bool force = false, Duration? grace}) async {
+    final existing = _stopping;
+    if (existing != null) return await existing;
+    final stopping = _stopping = _stop(force: force, grace: grace);
+    try {
+      await stopping;
+    } finally {
+      _stopping = null;
+    }
+  }
+
+  Future<void> _stop({required bool force, Duration? grace}) async {
     final starting = _starting;
-    if (starting != null) await starting;
+    if (starting != null) {
+      try {
+        await starting;
+      } on Object {
+        // Startup already rolled back and reports its error to its caller.
+        return;
+      }
+    }
     final server = _server;
     if (server != null) {
       await server.close(force: force, grace: grace ?? shutdownGracePeriod);
+      _server = null;
     }
-    _server = null;
-    _handler = null;
+    final handler = _handler;
+    if (handler != null) {
+      try {
+        await handler;
+      } on Object {
+        // Handler initialization already disposed any partial resources.
+        return;
+      }
+      try {
+        await dispose();
+      } finally {
+        _handler = null;
+      }
+    }
   }
 }
 
@@ -212,11 +296,6 @@ abstract final class Sarus {
     final rawHost = Platform.environment['HOST']?.trim();
     final envHost = (rawHost == null || rawHost.isEmpty) ? null : rawHost;
 
-    final server = await application.start(host: envHost, port: envPort);
-    application.logger.info(
-      'Sarus server listening on ${envHost ?? application.host}:${server.port}',
-    );
-
     final shutdownCompleter = Completer<void>();
 
     void onSignal(ProcessSignal _) {
@@ -227,15 +306,24 @@ abstract final class Sarus {
 
     final sigintSub = ProcessSignal.sigint.watch().listen(onSignal);
     StreamSubscription<ProcessSignal>? sigtermSub;
-    if (!Platform.isWindows) {
-      sigtermSub = ProcessSignal.sigterm.watch().listen(onSignal);
+    try {
+      if (!Platform.isWindows) {
+        sigtermSub = ProcessSignal.sigterm.watch().listen(onSignal);
+      }
+      final server = await application.start(host: envHost, port: envPort);
+      try {
+        application.logger.info(
+          'Sarus server listening on '
+          '${envHost ?? application.host}:${server.port}',
+        );
+        await shutdownCompleter.future;
+      } finally {
+        await application.stop();
+        application.logger.info('Sarus server stopped.');
+      }
+    } finally {
+      await sigintSub.cancel();
+      await sigtermSub?.cancel();
     }
-
-    await shutdownCompleter.future;
-
-    await sigintSub.cancel();
-    await sigtermSub?.cancel();
-    await application.stop(grace: application.shutdownGracePeriod);
-    application.logger.info('Sarus server stopped.');
   }
 }

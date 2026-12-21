@@ -20,6 +20,13 @@ class MockDatabase {
     orders = await _readCollection('orders');
   }
 
+  /// Releases the in-memory records when the application is disposed.
+  void clear() {
+    users.clear();
+    products.clear();
+    orders.clear();
+  }
+
   Future<List<Map<String, Object?>>> _readCollection(String name) async {
     final uri = await Isolate.resolvePackageUri(
       Uri.parse('package:example/data/$name.json'),
