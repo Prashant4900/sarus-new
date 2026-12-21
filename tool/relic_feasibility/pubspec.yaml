@@ -1,0 +1,15 @@
+name: sarus_relic_feasibility
+description: Isolated feasibility tests for adopting Relic in Sarus.
+publish_to: none
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  relic: 2.1.1
+  sarus:
+    path: ../..
+
+dev_dependencies:
+  test: ^1.25.6
+  very_good_analysis: ^11.0.0

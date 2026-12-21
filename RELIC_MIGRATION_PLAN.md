@@ -1,6 +1,6 @@
 # Sarus and Relic migration proposal
 
-**Status:** Feasibility assessment and proposed plan, 2026-12-21. Implementation and dependency changes require a subsequent decision.
+**Status:** M1 feasibility spike completed on 2026-12-21. The user approved using the public `relic` package for feasibility testing. The isolated spike passed 17 tests and captured a comparative baseline. Production engine replacement is still pending. See [feasibility results](tool/relic_feasibility/README.md).
 
 ## 1. Decision and scope
 
@@ -16,7 +16,7 @@ The existing requirement that Sarus be independent of other HTTP frameworks woul
 | Relic | Local `.references/relic`, commit `a0d8676`, version 2.1.1 |
 | Serverpod | Local `.references/serverpod`, commit `fc64e26` |
 
-Relic 2.1.1 is available on pub.dev and requires Dart 3.10 or later. Sarus targets Dart 3.14.3. The SDK constraints appear compatible. Dependency resolution and runtime compatibility still need an implementation spike. The local Serverpod manifest pins Relic 2.0.0, and its source uses `RelicApp`, `IOAdapter` and an optional native transport. This establishes a relevant integration example, though it does not establish compatibility for Sarus.
+Relic 2.1.1 is available on pub.dev and requires Dart 3.10 or later. Sarus targets Dart 3.14.3. The isolated package successfully resolved the published Relic 2.1.1 packages and ran on Dart 3.14.3. The local Serverpod manifest pins Relic 2.0.0, and its source uses `RelicApp`, `IOAdapter` and an optional native transport. This establishes a relevant integration example, and the feasibility results identify the remaining compatibility decisions for Sarus.
 
 Sources: [Relic 2.1.1](https://pub.dev/packages/relic/versions/2.1.1), [Relic core versions](https://pub.dev/packages/relic_core/versions), [Relic documentation](https://docs.dartrelic.dev/), and the local Serverpod files `packages/serverpod/lib/src/server/server.dart`, `packages/serverpod/lib/src/server/http_adapter.dart` and `packages/serverpod/lib/src/web_server/web_server.dart`.
 
@@ -144,8 +144,8 @@ Each step should be reviewable and have a verification gate. Feature work such a
 
 | Phase | Work | Acceptance criteria |
 | --- | --- | --- |
-| M0. Approve target | Decide on desired dependency direction, supported Relic version, and early-stage API compatibility policy. | Agreed decisions for route syntax, body ownership, raw APIs, endpoint methods, WebSockets and testing. |
-| M1. Baseline and spike | Capture the existing workspace and example behavior. In an isolated branch or checkout, resolve Relic and run representative JSON routes, middleware, body streams, static files, WebSockets, shutdown, and in-process requests. | Dependency resolution succeeds; known blockers and public API mappings are verified against a buildable prototype; baseline benchmark recorded. |
+| M0. Approve target | Public `relic` package selected for the spike. Compatibility policy decisions will be finalized before the relevant production implementation. | Agreed decisions for route syntax, body ownership, raw APIs, endpoint methods, WebSockets and testing. |
+| M1. Baseline and spike — complete | Captured the existing workspace and example behavior. Resolved Relic in the independent `tool/relic_feasibility` package and tested JSON routes, middleware, body streams, static files, WebSockets, shutdown, and in-process requests. | Dependency resolution succeeded; 17 tests passed, known incompatibilities recorded, preliminary comparative benchmark captured. |
 | M2. Request and result facade | Implement thin Sarus APIs around Relic headers, bodies and results. Define size limits, body caching and streaming ownership, request context, errors and convenience constructors. | Request/response/config behavior and middleware transformations pass; intentional changes have tests and a migration note. |
 | M3. Router and middleware | Keep the Sarus feature graph, map supported endpoint verbs and route registrations to Relic, and replace matching. Build the app pipeline and error boundaries. | Route graph, prefix and middleware ordering, 404/405/Allow, HEAD and CORS tests pass with agreed semantics. |
 | M4. HTTP server and application | Switch normal application startup to Relic with the I/O adapter; integrate resource setup/disposal, shutdown and host/TLS/server configuration. Wire in-process testing to the same engine. | Example and template boot successfully, handling requests and errors. HTTP integration and in-memory tests exercise the same app logic. Concurrent startup and graceful/forced shutdown are tested. |
@@ -182,4 +182,4 @@ Relic's local `packages/test_utils/lib/src/conformance/` suite contains cases fo
 5. Resolve WebSocket subprotocol and upgrade-header support before declaring feature parity. Keep the existing origin security policy.
 6. Decide static handler option compatibility, favoring constrained serving roots and public Relic capabilities.
 
-The proposed architecture minimizes long-term protocol implementation ownership. Its feasibility rests on a successful spike and agreement on the compatibility points above. No implementation, dependency resolution or performance benchmark has been performed as part of this proposal.
+The proposed architecture minimizes long-term protocol implementation ownership. The feasibility spike confirmed the main HTTP capabilities and recorded compatibility differences. The original engine is still deployed by Sarus. Subsequent phases will address the public API and integration decisions before replacing it.
