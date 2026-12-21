@@ -90,8 +90,9 @@ between the network server and `SarusTestClient`. Startup failures dispose
 partial resources so a subsequent start can retry. Implementations of
 `dispose()` should tolerate incomplete setup.
 
-`Sarus.start(App())` starts the application using `HOST` and `PORT` overrides
-and closes it on SIGINT or SIGTERM. For manual control, use `app.start()` and
+`Sarus.start(App())` starts the application using its configured host and port
+and closes it on SIGINT or SIGTERM. Default application getters read `HOST`
+and `PORT`; generated applications resolve them through `AppEnv`. For manual control, use `app.start()` and
 `await app.stop()`. The returned native `RelicServer` exposes `port` and
 `connectionsInfo()`. Use `app.stop()` to release application resources as
 well as network connections. Concurrent stop calls share the first call's

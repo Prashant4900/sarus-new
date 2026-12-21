@@ -51,6 +51,7 @@ void main() {
       expect(shouldTriggerRestart('pubspec.yaml'), isTrue);
       expect(shouldTriggerRestart('.env'), isTrue);
       expect(shouldTriggerRestart('.env.staging'), isTrue);
+      expect(shouldTriggerRestart('assets/data/users.json'), isTrue);
       expect(
         shouldTriggerRestart(
           'lib/temp.tmp',

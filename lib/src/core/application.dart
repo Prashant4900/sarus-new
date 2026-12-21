@@ -17,10 +17,13 @@ abstract class SarusApplication {
   Future<void>? _stopping;
 
   /// Default bind address as a hostname string or [InternetAddress].
-  Object get host => InternetAddress.anyIPv4;
+  Object get host {
+    final value = Platform.environment['HOST']?.trim();
+    return value == null || value.isEmpty ? InternetAddress.anyIPv4 : value;
+  }
 
   /// Default bind port.
-  int get port => 8080;
+  int get port => Sarus.parsePort(Platform.environment['PORT']) ?? 8080;
 
   /// Optional CORS policy.
   CorsConfig? get cors => null;
@@ -291,13 +294,9 @@ abstract final class Sarus {
     return parsed;
   }
 
-  /// Starts [application] using `HOST` and `PORT` environment overrides when
-  /// present, and shuts down gracefully on `SIGINT` or `SIGTERM`.
+  /// Starts [application] using its configured host and port, and shuts down
+  /// gracefully on `SIGINT` or `SIGTERM`.
   static Future<void> start(SarusApplication application) async {
-    final envPort = parsePort(Platform.environment['PORT']);
-    final rawHost = Platform.environment['HOST']?.trim();
-    final envHost = (rawHost == null || rawHost.isEmpty) ? null : rawHost;
-
     final shutdownCompleter = Completer<void>();
 
     void onSignal(ProcessSignal _) {
@@ -312,11 +311,11 @@ abstract final class Sarus {
       if (!Platform.isWindows) {
         sigtermSub = ProcessSignal.sigterm.watch().listen(onSignal);
       }
-      final server = await application.start(host: envHost, port: envPort);
+      final server = await application.start();
       try {
         application.logger(
           'Sarus server listening on '
-          '${envHost ?? application.host}:${server.port}',
+          '${application.host}:${server.port}',
         );
         await shutdownCompleter.future;
       } finally {

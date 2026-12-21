@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 /// Small JSON-backed in-memory store for the example application.
 ///
-/// Seed data is read from `example/lib/data/*.json` on startup. Changes made by
+/// Seed data is read from `assets/data/*.json` on startup. Changes made by
 /// POST and PATCH routes live only until the process exits.
 class MockDatabase {
   MockDatabase.empty();
@@ -42,13 +41,9 @@ class MockDatabase {
   }
 
   Future<List<Map<String, Object?>>> _readCollection(String name) async {
-    final uri = await Isolate.resolvePackageUri(
-      Uri.parse('package:example/data/$name.json'),
+    final decoded = jsonDecode(
+      await File('assets/data/$name.json').readAsString(),
     );
-    if (uri == null) {
-      throw StateError('Could not resolve example/lib/data/$name.json.');
-    }
-    final decoded = jsonDecode(await File.fromUri(uri).readAsString());
     if (decoded is! List) {
       throw FormatException('Seed data "$name" must be a JSON array.');
     }

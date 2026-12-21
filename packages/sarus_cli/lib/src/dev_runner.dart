@@ -10,7 +10,7 @@ import 'package:watcher/watcher.dart';
 /// should trigger a development server restart.
 ///
 /// Matches `.dart` files, `sarus.yaml`, `pubspec.yaml`, and `.env` / `.env.*`
-/// files (excluding `.env.example`) outside ignored directories such as
+/// files (excluding `.env.example`) and runtime `assets/` outside ignored directories such as
 /// `.dart_tool`, `.git`, `build`, `.idea`, and `.vscode`.
 bool shouldTriggerRestart(String path, {String? destination}) {
   return _isWatchedPath(path) ||
@@ -29,7 +29,8 @@ bool _isWatchedPath(String rawPath) {
     return false;
   }
 
-  return fileName.endsWith('.dart') ||
+  return segments.contains('assets') ||
+      fileName.endsWith('.dart') ||
       fileName == 'sarus.yaml' ||
       fileName == 'pubspec.yaml' ||
       fileName == '.env' ||

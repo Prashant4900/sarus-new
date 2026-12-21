@@ -13,7 +13,7 @@ Sarus is an opinionated backend starter and tooling layer. The public Relic pack
 | M3 | Complete | Native Relic groups and endpoint method registrations, declaration-order middleware, global application error boundaries, explicit OPTIONS/HEAD, route conflicts, and native result interoperability. |
 | M4 | Complete | Native RelicServer and IOAdapter lifecycle, paired application setup/disposal, startup rollback, concurrent start/stop, restart, signal handling, TLS, shared port binding and upgrade shutdown verified. |
 | M5 | Complete | Seven-module store example demonstrates native form decoding, bounded temporary uploads and cleanup, static caching/ranges, request and response streaming, authenticated WebSocket order feed and raw hijack reference. Network integration tests and Postman HTTP requests cover the specialized routes. |
-| M6 | Ongoing | Simplify application configuration and project templates, verify generated apps, remove obsolete dependencies and API references. |
+| M6 | Complete | Application config owns host and port, starter and native middleware generation verified, runtime assets included in build bundles, local overrides excluded, asset hot restart supported, and core direct dependencies reduced to Relic and meta. Production example executable verified in isolation. |
 | M7 | Pending | Release hardening, deployment verification and new benchmark. |
 
 ## Intentional API changes
@@ -31,6 +31,7 @@ Sarus is an opinionated backend starter and tooling layer. The public Relic pack
 - Application and request logging now use Relic's public `Logger`, `logMessage` and `logRequests` directly. Removed Sarus's custom logging classes, formatting, middleware and direct `stack_trace` dependency. Applications can supply their own native logger callback for JSON or external logging. The remaining direct core dependencies are `relic`, `meta`, and `path`. Relic logs response status as informational activity and errors from exceptions separately; its transport logging uses its own default function.
 
 - `CorsConfig` retains application policy and delegates header serialization to Relic's typed CORS and Vary codecs. `HttpException` accepts native `Headers`; method and rate-limit exceptions use Relic's typed Allow and Retry-After headers. The empty `SarusConfig` marker was removed from application configurations and generated templates. The example uses Relic's bearer authorization parser. The class-based response constructors and router/controller/endpoint conventions remain developer conveniences.
+- M6 uses Dart file URIs for environment file paths, removing the direct `path` dependency from the core. `Sarus.start()` uses the application's host and port getters; the defaults read OS overrides while generated apps use their typed `AppEnv`. Runtime assets live in `assets/`, watched by the dev runner and copied into the Docker runtime image. Build bundles exclude local dependency overrides and Postman files. Validated the compiled production example with only the executable and assets, plus a newly generated starter, module and Docker source bundle. Docker image execution and deployment verification remain M7.
 
 ## Verification
 

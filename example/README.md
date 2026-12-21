@@ -11,7 +11,6 @@ an engine implementation.
 example/
 ├── bin/server.dart
 ├── lib/
-│   ├── data/                 # JSON seed fixtures loaded into memory
 │   ├── main.dart            # App setup, global config, and root route
 │   ├── core/                # Shared in-memory data and auth middleware
 │   ├── config/              # AppConfig and generated environment values
@@ -22,6 +21,7 @@ example/
 │   ├── admin/               # Admin middleware and inventory operations
 │   ├── reports/             # Admin sales summary and streamed export
 │   └── assets/              # Public static files, uploads and raw channel demo
+├── assets/                  # Runtime JSON fixtures and public files
 ├── test/                    # In-process and real HTTP integration tests
 └── .postman/                # Importable HTTP request collection
 ```
@@ -35,8 +35,8 @@ globally, while its configured CORS policy is applied by Sarus.
 
 ## Mock data and authentication
 
-At application setup, `lib/data/users.json`, `lib/data/products.json`, and
-`lib/data/orders.json` are decoded into mutable in-memory collections. Creating an
+At application setup, `assets/data/users.json`, `assets/data/products.json`, and
+`assets/data/orders.json` are decoded into mutable in-memory collections. Creating an
 order reduces product stock and adds an order; admin stock updates mutate the
 same store. The application clears its records in `dispose()` and reloads the
 fixtures on restart. No database service or additional package is needed.
@@ -85,7 +85,7 @@ examples only.
   `TempUploadStorage`. The endpoint reads the file, returns its metadata, and
   disposes the form in `finally`. Uploads are temporary and never published
   in the static asset directory.
-- `StaticHandler.directory()` serves only `lib/assets/public/`. Relic handles
+- `StaticHandler.directory()` serves only `assets/public/`. Relic handles
   HEAD, ETag validation, ranges and path containment.
 - `/assets/inspect` reads chunks with `request.read(maxLength: ...)` and
   `/reports/export` returns them through `Response.stream()` using one JSON
@@ -133,7 +133,7 @@ Requests use `http://127.0.0.1:8080`, the seeded record IDs, and the demo bearer
 tokens directly. Use the folders to exercise the user, catalog, order, admin,
 and report routes. The login requests demonstrate token issuance. For the
 multipart request, select a local file in the `file` form field (for example,
-`lib/assets/public/store-info.txt`). The collection also includes static ranges,
+`assets/public/store-info.txt`). The collection also includes static ranges,
 the streamed export, raw request inspection and the hijack reference route.
 
 ## Verify
@@ -143,3 +143,5 @@ dart format --set-exit-if-changed .
 dart analyze --fatal-infos
 dart test
 ```
+
+Runtime assets are resolved from the application working directory (run from `example/`). The generated Dockerfile copies `assets/` beside the executable. The repository example uses local path dependencies; generated standalone projects use Git dependencies for Docker builds.

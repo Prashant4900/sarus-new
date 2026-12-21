@@ -67,11 +67,17 @@ class BuildRunner {
     '.git',
     '.idea',
     '.vscode',
+    '.postman',
     'build',
     'test',
   };
 
-  static const _ignoredFiles = {'.dockerignore', '.DS_Store', 'Dockerfile'};
+  static const _ignoredFiles = {
+    '.dockerignore',
+    '.DS_Store',
+    'Dockerfile',
+    'pubspec_overrides.yaml',
+  };
 
   /// Project root directory containing `pubspec.yaml`.
   final String workingDirectory;

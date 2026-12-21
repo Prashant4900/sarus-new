@@ -821,7 +821,7 @@
                 }
               ]
             },
-            "description": "Select example/lib/assets/public/store-info.txt or any local file up to 1 MiB for the file field."
+            "description": "Select example/assets/public/store-info.txt or any local file up to 1 MiB for the file field."
           },
           "response": []
         },

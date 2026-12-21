@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:sarus/sarus.dart';
 
@@ -28,7 +27,6 @@ class App extends SarusApplication {
 
   /// Native upload storage, configurable for tests.
   final UploadStorage uploadStorage;
-  late Directory _publicAssets;
 
   @override
   Object get host => config.host;
@@ -55,20 +53,13 @@ class App extends SarusApplication {
     ReportsRouter(database: database),
     AssetsRouter(
       database: database,
-      publicDirectory: _publicAssets,
+      publicDirectory: Directory('assets/public'),
       uploadStorage: uploadStorage,
     ),
   ];
 
   @override
-  Future<void> setup() async {
-    await database.loadSeedData();
-    final uri = await Isolate.resolvePackageUri(
-      Uri.parse('package:example/assets/public/store-info.txt'),
-    );
-    if (uri == null) throw StateError('Could not resolve public assets.');
-    _publicAssets = File.fromUri(uri).parent;
-  }
+  Future<void> setup() => database.loadSeedData();
 
   @override
   Future<void> dispose() => database.clear();

@@ -28,6 +28,7 @@ Map<String, String> buildProjectTemplate(
 .dart_tool/
 build/
 pubspec.lock
+pubspec_overrides.yaml
 .env
 .env.*
 !.env.example
@@ -161,6 +162,7 @@ void main() {
         config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})),
       );
       final client = SarusTestClient(app);
+      addTearDown(app.stop);
 
       final rootRes = await client.get('/');
       expect(rootRes.statusCode, HttpStatus.ok);
@@ -198,7 +200,7 @@ dart pub get
 sarus dev
 ```
 
-`sarus dev` watches `.dart`, `pubspec.yaml`, and `.env` files for hot restart and logs lifecycle and HTTP request activity automatically. To run without the watcher:
+`sarus dev` watches Dart, configuration and `assets/` files for hot restart and logs lifecycle and HTTP request activity automatically. To run without the watcher:
 
 ```sh
 dart run bin/server.dart
@@ -221,6 +223,8 @@ Built-in and starter endpoints:
 # Create Docker-ready build/ with multi-stage Dockerfile:
 sarus build
 ```
+
+Place runtime files under `assets/` and read them relative to the project working directory. The Docker image copies this directory alongside the compiled server. Serve only explicitly public assets using Relic's `StaticHandler`.
 
 ## Test & Analyze
 

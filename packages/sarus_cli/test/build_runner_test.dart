@@ -76,6 +76,12 @@ void main() {
         ),
       );
       expect(dockerfile, contains('FROM debian:bookworm-slim'));
+      expect(
+        dockerfile,
+        contains(
+          'COPY --from=build --chown=sarus:sarus /app/assets /app/assets',
+        ),
+      );
       expect(dockerfile, contains('ENV APP_ENV=production'));
       expect(dockerfile, contains('HOST=0.0.0.0'));
       expect(dockerfile, contains('PORT=9090'));
@@ -182,6 +188,11 @@ env:
       final tempDir = await Directory.systemTemp.createTemp('sarus_src_');
       addTearDown(() => tempDir.delete(recursive: true));
       await _createSampleProject(tempDir);
+      await Directory('${tempDir.path}/assets/public').create(recursive: true);
+      await File('${tempDir.path}/assets/public/demo.txt')
+          .writeAsString('asset');
+      await File('${tempDir.path}/pubspec_overrides.yaml')
+          .writeAsString('dependency_overrides: {}');
 
       // Create stale file from an earlier build to verify clean reset.
       final staleFile = File('${tempDir.path}/build/stale.txt');
@@ -217,6 +228,14 @@ env:
       expect(File('${tempDir.path}/build/.env.example').existsSync(), isTrue);
       expect(File('${tempDir.path}/build/.env').existsSync(), isFalse);
       expect(File('${tempDir.path}/build/.env.prod').existsSync(), isFalse);
+      expect(
+        File('${tempDir.path}/build/assets/public/demo.txt').readAsStringSync(),
+        'asset',
+      );
+      expect(
+        File('${tempDir.path}/build/pubspec_overrides.yaml').existsSync(),
+        isFalse,
+      );
       expect(Directory('${tempDir.path}/build/test').existsSync(), isFalse);
       expect(
         Directory('${tempDir.path}/build/.dart_tool').existsSync(),

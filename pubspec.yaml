@@ -13,7 +13,6 @@ workspace:
 # Add regular dependencies here.
 dependencies:
   meta: ^1.19.0
-  path: ^1.9.1
   relic: 2.1.1
 
 dev_dependencies:

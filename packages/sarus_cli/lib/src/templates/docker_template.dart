@@ -29,7 +29,7 @@ COPY pubspec.* ./
 RUN dart pub get
 
 COPY . .
-RUN dart pub get --offline && \\
+RUN mkdir -p /app/assets && dart pub get --offline && \\
     dart compile exe -DSARUS_PRODUCTION=true $target -o /app/server
 
 FROM debian:bookworm-slim
@@ -43,6 +43,7 @@ RUN apt-get update && \\
 WORKDIR /app
 
 COPY --from=build --chown=sarus:sarus /app/server /app/server
+COPY --from=build --chown=sarus:sarus /app/assets /app/assets
 
 $envBlock
 
