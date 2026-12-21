@@ -1,13 +1,25 @@
 import 'package:sarus/sarus.dart';
 
+import 'admin/router.dart';
 import 'auth/router.dart';
+import 'catalog/router.dart';
 import 'config/app_config.dart';
+import 'core/mock_database.dart';
+import 'orders/router.dart';
+import 'reports/router.dart';
+import 'users/router.dart';
 
-/// Example Sarus application.
+/// Example store API showing a typical Sarus project structure.
 class App extends SarusApplication {
-  new({AppConfig? config}) : config = config ?? AppConfig();
+  new({AppConfig? config, MockDatabase? database})
+    : config = config ?? AppConfig(),
+      database = database ?? MockDatabase.empty();
 
+  /// Environment-backed application configuration.
   final AppConfig config;
+
+  /// Mutable process-local data used by the example modules.
+  final MockDatabase database;
 
   @override
   Object get host => config.host;
@@ -19,14 +31,31 @@ class App extends SarusApplication {
   CorsConfig? get cors => config.cors;
 
   @override
-  List<SarusRouter> get routers => [AuthRouter()];
+  List<MiddlewareObject> get middlewares => const [
+    RequestIdMiddleware(),
+    SecurityHeadersMiddleware(),
+  ];
+
+  @override
+  List<SarusRouter> get routers => [
+    AuthRouter(database: database),
+    UsersRouter(database: database),
+    CatalogRouter(database: database),
+    OrdersRouter(database: database),
+    AdminRouter(database: database),
+    ReportsRouter(database: database),
+  ];
+
+  @override
+  Future<void> setup() => database.loadSeedData();
 
   @override
   void routes(RelicRouter router) {
     router.get('/', (_) {
       return Response.json({
-        'message': 'Hello from Sarus!',
-        'env': config.env.appEnv,
+        'name': 'Sarus Store API',
+        'environment': config.env.appEnv,
+        'modules': ['auth', 'users', 'catalog', 'orders', 'admin', 'reports'],
       });
     });
   }

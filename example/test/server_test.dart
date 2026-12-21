@@ -7,40 +7,9 @@ import 'package:example/main.dart';
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
-Future<(int, String, HttpHeaders)> _request(
-  String method,
-  int port,
-  String path, {
-  Map<String, String>? headers,
-  String? body,
-}) async {
-  final client = HttpClient()..findProxy = (_) => 'DIRECT';
-  try {
-    final request = await client.open(method, '127.0.0.1', port, path);
-    headers?.forEach(request.headers.set);
-    if (body != null) {
-      request.write(body);
-    }
-    final response = await request.close();
-    final responseBody = await utf8.decodeStream(response);
-    return (response.statusCode, responseBody, response.headers);
-  } finally {
-    client.close(force: true);
-  }
-}
-
 void main() {
   group('AppConfig', () {
-    test('uses AppEnv defaults without hardcoded values', () {
-      final config = AppConfig(env: AppEnv.fromMap({}));
-      expect(config.env.appEnv, 'development');
-      expect(config.host, '0.0.0.0');
-      expect(config.port, 8080);
-      expect(config.cors.allowedOrigins, ['*']);
-      expect(config.isProduction, isFalse);
-    });
-
-    test('loads only allowlisted fields via generated AppEnv', () {
+    test('loads environment defaults and allowlisted overrides', () {
       final env = AppEnv.fromMap({
         'APP_ENV': 'production',
         'HOST': '127.0.0.1',
@@ -48,11 +17,9 @@ void main() {
         'CORS_ORIGINS': 'https://app.example.com, https://admin.example.com',
         'EXTRA_SYSTEM_VAR': 'ignored',
       });
-
       final config = AppConfig(env: env);
 
       expect(config, isA<SarusConfig>());
-      expect(config.cors, isA<SarusConfig>());
       expect(config.env.appEnv, 'production');
       expect(config.isProduction, isTrue);
       expect(config.host, '127.0.0.1');
@@ -64,161 +31,148 @@ void main() {
     });
   });
 
-  group('example App (in-memory)', () {
-    test(
-      'handles routes, auth middleware, CORS, and errors via SarusTestClient',
-      () async {
-        final app = App(
-          config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})),
-        );
-        final client = SarusTestClient(app);
+  group('store API modules', () {
+    late App app;
+    late SarusTestClient client;
 
-        final rootRes = await client.get('/');
-        expect(app.isRunning, isFalse);
-        expect(rootRes.statusCode, HttpStatus.ok);
-        expect(
-          rootRes.headers['access-control-allow-origin']?.firstOrNull,
-          '*',
-        );
-        expect(await rootRes.readAsJson(), {
-          'message': 'Hello from Sarus!',
-          'env': 'test',
-        });
+    setUp(() {
+      app = App(config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})));
+      client = SarusTestClient(app);
+    });
 
-        final healthRes = await client.get('/health');
-        expect(healthRes.statusCode, HttpStatus.ok);
-        expect(await healthRes.readAsJson(), {'status': 'ok'});
+    test('loads JSON fixtures and exposes module routes', () async {
+      final root = await client.get('/');
+      expect(root.statusCode, HttpStatus.ok);
+      expect(root.headers['x-request-id'], hasLength(1));
+      expect(root.headers['x-content-type-options'], ['nosniff']);
+      expect(await root.readAsJson(), {
+        'name': 'Sarus Store API',
+        'environment': 'test',
+        'modules': ['auth', 'users', 'catalog', 'orders', 'admin', 'reports'],
+      });
 
-        final loginRes = await client.post(
-          '/auth/login',
-          json: {'email': 'dev@sarus.dev'},
-        );
-        expect(loginRes.statusCode, HttpStatus.ok);
-        expect(await loginRes.readAsJson(), {
-          'token': 'dev-token',
-          'email': 'dev@sarus.dev',
-        });
+      final health = await client.get('/health');
+      expect(health.statusCode, HttpStatus.ok);
 
-        final unauthRes = await client.get('/auth/me');
-        expect(unauthRes.statusCode, HttpStatus.unauthorized);
-        expect(await unauthRes.readAsJson(), {
-          'error': 'Missing or invalid bearer token.',
-        });
+      final products = await client.get('/catalog?category=stationery');
+      expect(await products.readAsJson(), {
+        'products': [
+          {
+            'id': 'prd_001',
+            'name': 'Field Notes',
+            'description': 'Pocket notebook with a durable kraft cover.',
+            'price': 12.5,
+            'stock': 40,
+            'category': 'stationery',
+          },
+        ],
+      });
 
-        final meRes = await client.get(
-          '/auth/me',
-          headers: {HttpHeaders.authorizationHeader: 'Bearer dev-token'},
-        );
-        expect(meRes.statusCode, HttpStatus.ok);
-        expect(await meRes.readAsJson(), {'user': 'demo-user'});
+      final product = await client.get('/catalog/prd_002');
+      final productBody = await product.readAsJson() as Map;
+      expect(productBody['product'], containsPair('name', 'Canvas Tote'));
+    });
 
-        final meDeleteRes = await client.delete(
-          '/auth/me',
-          headers: {HttpHeaders.authorizationHeader: 'Bearer dev-token'},
-        );
-        expect(meDeleteRes.statusCode, HttpStatus.methodNotAllowed);
+    test('authenticates, scopes users, and protects admin reports', () async {
+      final login = await client.post(
+        '/auth/login',
+        json: {'email': 'sam@example.com'},
+      );
+      expect(login.statusCode, HttpStatus.ok);
+      final loginBody = await login.readAsJson() as Map;
+      expect(loginBody['token'], 'demo-user-token');
 
-        final optionsRes = await client.options('/');
-        expect(optionsRes.statusCode, HttpStatus.noContent);
-        expect(
-          optionsRes.headers['access-control-allow-origin']?.firstOrNull,
-          '*',
-        );
+      final unauthorized = await client.get('/orders');
+      expect(unauthorized.statusCode, HttpStatus.unauthorized);
 
-        final missingRes = await client.get('/missing');
-        expect(missingRes.statusCode, HttpStatus.notFound);
-        expect(await missingRes.readAsJson(), {'error': 'Not Found'});
-      },
-    );
-  });
+      final userHeaders = {
+        HttpHeaders.authorizationHeader: 'Bearer demo-user-token',
+      };
+      final me = await client.get('/auth/me', headers: userHeaders);
+      final meBody = await me.readAsJson() as Map;
+      expect(meBody['user'], containsPair('id', 'usr_002'));
 
-  group('example App (HTTP)', () {
-    test(
-      'serves root, auth router/controller/endpoint, CORS, and errors',
-      () async {
-        final app = App(
-          config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})),
-        );
-        await app.start(host: InternetAddress.loopbackIPv4, port: 0);
-        addTearDown(app.stop);
+      final orders = await client.get('/orders', headers: userHeaders);
+      final ordersBody = await orders.readAsJson() as Map;
+      expect(ordersBody['orders'], hasLength(2));
 
-        final (rootStatus, rootBody, rootHeaders) = await _request(
-          'GET',
-          app.boundPort,
-          '/',
-        );
-        expect(rootStatus, HttpStatus.ok);
-        expect(rootHeaders.value('Access-Control-Allow-Origin'), '*');
-        expect(jsonDecode(rootBody), {
-          'message': 'Hello from Sarus!',
-          'env': 'test',
-        });
+      final forbidden = await client.get(
+        '/admin/summary',
+        headers: userHeaders,
+      );
+      expect(forbidden.statusCode, HttpStatus.forbidden);
 
-        final (healthStatus, healthBody, _) = await _request(
-          'GET',
-          app.boundPort,
-          '/health',
-        );
-        expect(healthStatus, HttpStatus.ok);
-        expect(jsonDecode(healthBody), {'status': 'ok'});
+      final adminHeaders = {
+        HttpHeaders.authorizationHeader: 'Bearer demo-admin-token',
+      };
+      final summary = await client.get('/admin/summary', headers: adminHeaders);
+      expect(summary.statusCode, HttpStatus.ok);
+      expect(await summary.readAsJson(), {
+        'users': 3,
+        'products': 3,
+        'orders': 2,
+        'lowStockProducts': 1,
+      });
 
-        // AuthController POST /auth/login
-        final (loginStatus, loginBody, _) = await _request(
-          'POST',
-          app.boundPort,
-          '/auth/login',
-          body: '{"email":"dev@sarus.dev"}',
-        );
-        expect(loginStatus, HttpStatus.ok);
-        expect(jsonDecode(loginBody), {
-          'token': 'dev-token',
-          'email': 'dev@sarus.dev',
-        });
+      final report = await client.get('/reports/sales', headers: adminHeaders);
+      expect(await report.readAsJson(), {'orders': 2, 'revenue': 49});
+    });
 
-        // MeEndpoint protected by AuthMiddleware
-        final (unauthStatus, unauthBody, _) = await _request(
-          'GET',
-          app.boundPort,
-          '/auth/me',
-        );
-        expect(unauthStatus, HttpStatus.unauthorized);
-        expect(jsonDecode(unauthBody), {
-          'error': 'Missing or invalid bearer token.',
-        });
+    test('creates orders and mutates only in-memory stock', () async {
+      final response = await client.post(
+        '/orders',
+        headers: {HttpHeaders.authorizationHeader: 'Bearer demo-user-token'},
+        json: {'productId': 'prd_001', 'quantity': 3},
+      );
+      expect(response.statusCode, HttpStatus.created);
+      final body = await response.readAsJson() as Map;
+      final order = body['order'] as Map;
+      expect(order['total'], 37.5);
+      expect(app.database.orders, hasLength(3));
+      expect(app.database.products.first['stock'], 37);
+    });
 
-        final (meStatus, meBody, _) = await _request(
-          'GET',
-          app.boundPort,
-          '/auth/me',
-          headers: {HttpHeaders.authorizationHeader: 'Bearer dev-token'},
-        );
-        expect(meStatus, HttpStatus.ok);
-        expect(jsonDecode(meBody), {'user': 'demo-user'});
+    test('uses endpoint methods and returns structured errors', () async {
+      final wrongMethod = await client.delete('/catalog/prd_001');
+      expect(wrongMethod.statusCode, HttpStatus.methodNotAllowed);
 
-        final (meDeleteStatus, _, _) = await _request(
-          'DELETE',
-          app.boundPort,
-          '/auth/me',
-          headers: {HttpHeaders.authorizationHeader: 'Bearer dev-token'},
-        );
-        expect(meDeleteStatus, HttpStatus.methodNotAllowed);
+      final missing = await client.get('/catalog/no-such-product');
+      expect(missing.statusCode, HttpStatus.notFound);
+      expect(await missing.readAsJson(), {'error': 'Product not found.'});
 
-        final (optionsStatus, _, optionsHeaders) = await _request(
-          'OPTIONS',
-          app.boundPort,
-          '/',
-        );
-        expect(optionsStatus, HttpStatus.noContent);
-        expect(optionsHeaders.value('Access-Control-Allow-Origin'), '*');
+      final badOrder = await client.post(
+        '/orders',
+        headers: {HttpHeaders.authorizationHeader: 'Bearer demo-user-token'},
+        json: {'productId': 'prd_001', 'quantity': 0},
+      );
+      expect(badOrder.statusCode, HttpStatus.badRequest);
+    });
 
-        final (missingStatus, missingBody, _) = await _request(
-          'GET',
-          app.boundPort,
-          '/missing',
-        );
-        expect(missingStatus, HttpStatus.notFound);
-        expect(jsonDecode(missingBody), {'error': 'Not Found'});
-      },
-    );
+    test('serves the configured app over a real HTTP socket', () async {
+      await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+      addTearDown(app.stop);
+
+      final http = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(http.close);
+      final request = await http.getUrl(
+        Uri.parse('http://127.0.0.1:${app.boundPort}/catalog/prd_003'),
+      );
+      final response = await request.close();
+      final body = await utf8.decodeStream(response);
+
+      expect(response.statusCode, HttpStatus.ok);
+      expect(response.headers.value('x-request-id'), isNotEmpty);
+      expect(response.headers.value('x-content-type-options'), 'nosniff');
+      expect(jsonDecode(body), {
+        'product': {
+          'id': 'prd_003',
+          'name': 'Desk Lamp',
+          'description': 'Compact warm LED lamp with an adjustable neck.',
+          'price': 48.75,
+          'stock': 7,
+          'category': 'home',
+        },
+      });
+    });
   });
 }

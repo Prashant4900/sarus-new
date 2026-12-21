@@ -1,0 +1,5 @@
+[
+  {"id":"usr_001","name":"Avery Admin","email":"admin@sarus.dev","role":"admin","active":true},
+  {"id":"usr_002","name":"Sam Customer","email":"sam@example.com","role":"customer","active":true},
+  {"id":"usr_003","name":"Taylor Customer","email":"taylor@example.com","role":"customer","active":false}
+]

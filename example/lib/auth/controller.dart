@@ -1,15 +1,17 @@
-import 'dart:io';
-
 import 'package:sarus/sarus.dart';
 
+import '../core/mock_database.dart';
 import 'endpoint.dart';
 
-/// Auth feature controller grouping login routes and [MeEndpoint].
+/// Login and token issuance routes for the demo identity provider.
 class AuthController extends SarusController {
-  const new();
+  const new(this.database);
+
+  /// Example data source.
+  final MockDatabase database;
 
   @override
-  List<SarusEndpoint> get endpoints => const [MeEndpoint()];
+  List<SarusEndpoint> get endpoints => [SessionEndpoint(database: database)];
 
   @override
   void routes(RelicRouter router) {
@@ -22,10 +24,15 @@ class AuthController extends SarusController {
     if (email is! String || email.isEmpty) {
       throw const BadRequestException('Field "email" is required.');
     }
-
-    return Response.json({
-      'token': 'dev-token',
-      'email': email,
-    }, statusCode: HttpStatus.ok);
+    final user = database.users
+        .where((item) => item['email'] == email)
+        .firstOrNull;
+    if (user == null) {
+      throw const UnauthorizedException('No demo user has that email.');
+    }
+    final token = user['role'] == 'admin'
+        ? 'demo-admin-token'
+        : 'demo-user-token';
+    return Response.json({'token': token, 'user': user});
   }
 }

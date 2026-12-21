@@ -1,0 +1,5 @@
+[
+  {"id":"prd_001","name":"Field Notes","description":"Pocket notebook with a durable kraft cover.","price":12.5,"stock":40,"category":"stationery"},
+  {"id":"prd_002","name":"Canvas Tote","description":"Everyday tote made from sturdy cotton canvas.","price":24,"stock":18,"category":"accessories"},
+  {"id":"prd_003","name":"Desk Lamp","description":"Compact warm LED lamp with an adjustable neck.","price":48.75,"stock":7,"category":"home"}
+]

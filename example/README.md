@@ -1,78 +1,99 @@
-# example
+# Sarus Store API example
 
-Starter template for a Sarus backend application.
+A baseline Sarus backend with six feature modules, native Relic routing, class
+based controllers and endpoints, scoped middleware, JSON request handling, and
+process-local mock data. The modules demonstrate a small store API rather than
+an engine implementation.
 
 ## Structure
 
 ```text
 example/
-├── bin/
-│   └── server.dart           # Framework bootstrap (`Sarus.start(App())`)
+├── bin/server.dart
 ├── lib/
-│   ├── main.dart             # Application class (`App extends SarusApplication`)
-│   ├── auth/
-│   │   ├── router.dart           # AuthRouter extends SarusRouter (/auth)
-│   │   ├── controller.dart       # AuthController extends SarusController
-│   │   ├── middleware.dart       # AuthMiddleware extends SarusMiddleware
-│   │   └── endpoint.dart         # MeEndpoint extends SarusEndpoint (/auth/me)
-│   ├── config/
-│   │   └── app_config.dart   # Centralized config using generated AppEnv
-│   └── gen/
-│       └── env.g.dart        # Generated allowlisted env & flavor schema
-├── test/
-│   └── server_test.dart      # Config & HTTP integration tests
-├── .env.example              # Generated sample env variables
-├── analysis_options.yaml     # Uses package:sarus_lint/analysis_options.yaml
-├── pubspec.yaml              # Dart package dependencies
-└── sarus.yaml                # Project config (env flavors & allowlisted variables)
+│   ├── data/                 # JSON seed fixtures loaded into memory
+│   ├── main.dart            # App setup, global config, and root route
+│   ├── core/                # Shared in-memory data and auth middleware
+│   ├── config/              # AppConfig and generated environment values
+│   ├── auth/                # Login controller and protected session endpoint
+│   ├── users/               # Authenticated collection and user endpoint
+│   ├── catalog/             # Public product list and detail endpoint
+│   ├── orders/              # Authenticated order list and creation
+│   ├── admin/               # Admin middleware and inventory operations
+│   └── reports/             # Admin-only sales summary endpoint
+└── test/server_test.dart    # Module and HTTP behavior through SarusTestClient
 ```
 
-## Environment & Flavors
+Each module has a `router.dart` and `controller.dart`. Modules that expose a
+single resource also use `endpoint.dart` to declare supported HTTP methods.
+Middleware is attached to the narrowest useful controller or endpoint scope.
+Shared state is passed through constructors, so dependencies stay visible.
+The application also installs request ID and security header middleware
+globally, while its configured CORS policy is applied by Sarus.
 
-Allowed variables and flavor mappings are declared in `sarus.yaml` under `env`. Running `sarus env` (or `sarus dev` / `sarus build`) generates `lib/gen/env.g.dart` and `.env.example`.
+## Mock data and authentication
 
-`.env` files are optional. Only declared variables are loaded, and real OS environment variables always override `.env` files:
+At application setup, `lib/data/users.json`, `lib/data/products.json`, and
+`lib/data/orders.json` are decoded into mutable in-memory collections. Creating an
+order reduces product stock and adds an order; admin stock updates mutate the
+same store. All changes reset when the process restarts. No database service or
+additional package is needed.
 
-- `development` (default): `.env`
-- `staging`: `.env.staging`
-- `production`: `.env.prod`
+Login accepts the seeded email addresses:
+
+| Email | Token | Access |
+| --- | --- | --- |
+| `admin@sarus.dev` | `demo-admin-token` | All routes, including admin and reports |
+| `sam@example.com` | `demo-user-token` | User and order routes |
+
+Send tokens with `Authorization: Bearer <token>`. These tokens are for local
+examples only.
+
+## Routes
+
+| Method | Route | Access | Purpose |
+| --- | --- | --- | --- |
+| GET | `/` | Public | App and module overview |
+| GET | `/health` | Public | Built-in health check |
+| POST | `/auth/login` | Public | Issue a demo token by email |
+| GET | `/auth/me` | Authenticated | Current session user |
+| GET | `/users` | Authenticated | List users |
+| GET | `/users/me` | Authenticated | Current user profile |
+| GET | `/users/:id` | Authenticated | Read a user profile |
+| GET | `/catalog` | Public | List products; optional `?category=` filter |
+| GET | `/catalog/:id` | Public | Product details |
+| GET | `/orders` | Authenticated | List own orders (admins see all) |
+| POST | `/orders` | Authenticated | Create an order with `productId` and `quantity` |
+| GET | `/admin/summary` | Admin | Counts and low stock summary |
+| PATCH | `/admin/products/:id/stock` | Admin | Set non-negative stock quantity |
+| GET | `/reports` | Admin | Order count |
+| GET | `/reports/sales` | Admin | Order count and total revenue |
+
+## Environment and run
+
+Declared variables and flavor files are configured in `sarus.yaml`. Only those
+variables are loaded; OS environment variables override values from `.env`.
 
 ```sh
-# With sarus globally activated (`make activate-cli`), or from repo root:
-# dart run sarus_cli:sarus env -d example
-sarus env
-cp .env.example .env
-APP_ENV=staging PORT=3000 dart run bin/server.dart
-```
+# From the repository root, generate environment bindings if needed:
+dart run sarus_cli:sarus env -d example
 
-## Run
-
-```sh
+# Run from example/:
 dart pub get
-# Run with hot restart (`make activate-cli`, or from repo root: dart run sarus_cli:sarus dev -d example):
-sarus dev
-# Or run the server directly:
 dart run bin/server.dart
 ```
 
-Lifecycle events and incoming HTTP requests are logged automatically by `SarusApplication` via `SarusLogger` and `LoggingMiddleware`.
+The server listens on `HOST` and `PORT` (`0.0.0.0:8080` by default). `sarus
+dev` runs it with hot restart when the CLI is activated.
 
-Built-in and example endpoints:
+## Postman
 
-- `GET /` — `200 OK`: `{"message":"Hello from Sarus!","env":"development"}`
-- `GET /health` — `200 OK`: `{"status":"ok"}`
-- `POST /auth/login` — `200 OK`: `{"token":"dev-token","email":"..."}`
-- `GET /auth/me` (Bearer `dev-token`) — `200 OK`: `{"user":"demo-user"}`
-- Any other route — `404 Not Found`: `{"error":"Not Found"}`
+Import `.postman/Sarus Store API.postman_collection.json` and start the server.
+Requests use `http://127.0.0.1:8080`, the seeded record IDs, and the demo bearer
+tokens directly. Use the folders to exercise the user, catalog, order, admin,
+and report routes. The login requests demonstrate token issuance.
 
-## Build & Docker
-
-```sh
-dart run sarus_cli:sarus build -d example
-docker build -t example example/build
-```
-
-## Test & Analyze
+## Verify
 
 ```sh
 dart format --set-exit-if-changed .

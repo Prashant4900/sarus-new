@@ -1,0 +1,4 @@
+[
+  {"id":"ord_001","userId":"usr_002","items":[{"productId":"prd_001","quantity":2}],"total":25.0,"status":"processing","createdAt":"2026-12-20T10:30:00Z"},
+  {"id":"ord_002","userId":"usr_002","items":[{"productId":"prd_002","quantity":1}],"total":24.0,"status":"shipped","createdAt":"2026-12-18T09:00:00Z"}
+]
