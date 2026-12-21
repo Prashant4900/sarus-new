@@ -1,5 +1,6 @@
-import 'dart:io';
+import 'dart:io' show HttpHeaders, HttpStatus;
 
+import 'package:relic/relic.dart' hide Response;
 import 'package:sarus/src/http/response.dart';
 
 /// Base exception for HTTP error responses handled automatically by Sarus.
@@ -30,7 +31,10 @@ class HttpException implements Exception {
     return Response.json(
       {'error': message, if (details != null) 'details': details},
       statusCode: statusCode,
-      headers: headers,
+      headers: Headers.fromMap({
+        for (final entry in headers.entries)
+          entry.key: [entry.value.toString()],
+      }),
     );
   }
 

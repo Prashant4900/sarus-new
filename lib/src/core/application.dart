@@ -1,301 +1,184 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:io' hide HttpException;
 
+import 'package:relic/relic.dart';
 import 'package:sarus/src/config/cors_config.dart';
-import 'package:sarus/src/core/server.dart';
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
-import 'package:sarus/src/http/request.dart';
-import 'package:sarus/src/http/response.dart';
+import 'package:sarus/src/http/response.dart' as sarus;
 import 'package:sarus/src/logging/logging_middleware.dart';
 import 'package:sarus/src/logging/sarus_logger.dart';
 import 'package:sarus/src/routing/controller.dart';
 import 'package:sarus/src/routing/router.dart';
 
-/// Base class for a Sarus backend application.
-///
-/// Subclass [SarusApplication] inside `lib/` to wire [routers], [controllers],
-/// [routes], and [middlewares], initialize dependencies in [setup], and
-/// optionally configure [cors], [logger], [logRequests], [host], or [port].
+/// Configures a Relic application using Sarus project conventions.
 abstract class SarusApplication {
-  SarusServer? _server;
-  CompiledRouter? _compiledRouter;
-  Future<void>? _initFuture;
+  RelicServer? _server;
+  Future<Handler>? _handler;
+  Future<RelicServer>? _starting;
 
-  /// The default address or hostname to bind when `HOST` is not set.
+  /// Default bind address.
   Object get host => InternetAddress.anyIPv4;
 
-  /// The default port to listen on when `PORT` is not set.
+  /// Default bind port.
   int get port => 8080;
 
-  /// Optional CORS configuration applied automatically to all responses.
+  /// Optional CORS policy.
   CorsConfig? get cors => null;
 
-  /// Logger used for server lifecycle, request activity, and error logs.
+  /// Application logger.
   SarusLogger get logger => const SarusLogger();
 
-  /// Whether incoming requests are automatically logged via
-  /// [LoggingMiddleware].
+  /// Whether to log requests.
   bool get logRequests => true;
 
-  /// Maximum allowed incoming request body size in bytes (`null` for
-  /// unlimited). Defaults to [Request.defaultMaxBodyBytes] (`10 MB`).
-  int? get maxBodyBytes => Request.defaultMaxBodyBytes;
-
-  /// Optional TLS context enabling HTTPS on the underlying [SarusServer].
+  /// TLS configuration.
   SecurityContext? get securityContext => null;
 
-  /// Whether multiple isolates may bind to the same address and port.
+  /// Allow multiple isolates to share a port.
   bool get shared => false;
 
-  /// OS socket accept queue backlog (`0` uses the platform default).
-  int get backlog => 0;
-
-  /// Optional HTTP connection idle timeout.
-  Duration? get idleTimeout => null;
-
-  /// Whether automatic gzip response compression is enabled.
-  bool get autoCompress => false;
-
-  /// Optional `X-Powered-By` response header (`null` omits it).
-  String? get poweredByHeader => null;
-
-  /// Optional timeout for graceful shutdown before forcing active sockets
-  /// closed.
+  /// Graceful shutdown deadline.
   Duration? get shutdownGracePeriod => null;
 
-  /// Global middlewares applied to every incoming request.
+  /// Global application middleware.
   List<SarusMiddleware> get middlewares => const [];
 
-  /// Feature routers mounted at the root of this application.
+  /// Feature groups.
   List<SarusRouter> get routers => const [];
 
-  /// Feature controllers mounted directly on the root router.
+  /// Root controllers.
   List<SarusController> get controllers => const [];
 
-  /// Whether the application server is currently running.
-  bool get isRunning => _server?.isRunning ?? false;
+  /// Whether a network server is running.
+  bool get isRunning => _server != null;
 
-  /// The active bound port while [isRunning] is `true`, or [port] otherwise.
+  /// Bound network port.
   int get boundPort => _server?.port ?? port;
 
-  /// Initializes application dependencies before the server starts listening.
+  /// Initializes application dependencies.
   FutureOr<void> setup() {}
 
-  /// Registers root-level routes directly on [router].
-  void routes(SarusRouter router) {}
+  /// Registers root routes using native Relic routing.
+  void routes(RelicRouter router) {}
 
-  /// Handles unexpected non-[HttpException] errors thrown while processing
-  /// [request].
-  ///
-  /// Defaults to logging the error via [logger] and returning a generic JSON
-  /// `500 Internal Server Error` response.
+  /// Handles unexpected application errors.
   FutureOr<Response> onError(
     Request request,
     Object error,
     StackTrace stackTrace,
   ) {
     logger.error(
-      'Unhandled error handling ${request.method} ${request.uri}',
+      'Unhandled error handling ${request.method.value} ${request.url.path}',
       error,
       stackTrace,
     );
     return const InternalServerErrorException().toResponse();
   }
 
-  /// Processes a [Request] through the compiled router, middleware pipeline,
-  /// [cors], [HttpException] mapping, and [onError], returning the resulting
-  /// [Response] directly without requiring a network socket.
-  ///
-  /// Lazily runs [setup] and compiles routes on first call if [start] has not
-  /// been invoked yet. For `HEAD` requests returning a non-upgraded response,
-  /// strips the response body while preserving headers and known
-  /// `contentLength`.
-  Future<Response> handle(Request request) async {
-    await _ensureInitialized();
-    final effectiveRequest = request.hasExplicitMaxBodyBytes
-        ? request
-        : request.copyWith(maxBodyBytes: maxBodyBytes);
-    final corsConfig = cors;
+  /// Returns the initialized native Relic handler.
+  Future<Handler> buildHandler() async {
+    final pending = _handler ??= _buildHandler();
+    try {
+      return await pending;
+    } on Object {
+      if (identical(_handler, pending)) _handler = null;
+      rethrow;
+    }
+  }
 
-    Future<Response> dispatch(Request req) async {
-      Response response;
+  Future<Handler> _buildHandler() async {
+    await setup();
+    final router = RelicRouter();
+    routes(router);
+    controllers.forEach(router.inject);
+    routers.forEach(router.inject);
+    if (router.lookup(Method.get, '/health') is! RouterMatch<Handler>) {
+      router.get('/health', (_) => sarus.Response.json({'status': 'ok'}));
+    }
+    router.fallback = (_) => const NotFoundException().toResponse();
+    final routeHandler = router.asHandler;
+    Handler recover(Handler next) => (request) async {
       try {
-        final match = _compiledRouter?.match(req.method, req.uri.path);
-        if (match != null && !match.isMethodNotAllowed) {
-          response = await match.handler(
-            req.withParams(match.params, remaining: match.remaining),
-          );
-          if (response.isUpgraded && req.method == 'HEAD') {
-            response = const MethodNotAllowedException(
-              'Method Not Allowed',
-              null,
-              ['GET'],
-            ).toResponse();
-          }
-        } else if (corsConfig != null && req.method == 'OPTIONS') {
-          final fallback = composeMiddlewares(
-            middlewares,
-            (_) => const Response.empty(),
-          );
-          response = await fallback(req);
-        } else if (match != null && match.isMethodNotAllowed) {
-          final fallback = composeMiddlewares(
-            middlewares,
-            (_) => throw MethodNotAllowedException(
-              'Method Not Allowed',
-              null,
-              match.allowedMethods,
-            ),
-          );
-          response = await fallback(req);
-        } else {
-          final fallback = composeMiddlewares(
-            middlewares,
-            (_) => Response.notFound(),
-          );
-          response = await fallback(req);
-        }
+        return await next(request);
       } on HttpException catch (error) {
-        response = error.toResponse();
+        return error.toResponse();
+      } on HeaderException {
+        rethrow;
+      } on FormException {
+        rethrow;
+      } on MaxBodySizeExceeded {
+        rethrow;
       } on Object catch (error, stackTrace) {
-        response = await onError(req, error, stackTrace);
+        return await onError(request, error, stackTrace);
       }
-
-      return corsConfig == null
-          ? response
-          : corsConfig.applyToResponse(req, response);
+    };
+    var handler = recover((request) async {
+      final result = await routeHandler(request);
+      if (cors != null &&
+          request.method == Method.options &&
+          result is Response &&
+          (result.statusCode == 404 || result.statusCode == 405)) {
+        return Response.noContent();
+      }
+      return result;
+    });
+    for (final middleware in middlewares.reversed) {
+      handler = middleware.call(handler);
     }
-
-    final pipeline = logRequests
-        ? LoggingMiddleware(logger: logger).handle(effectiveRequest, dispatch)
-        : dispatch(effectiveRequest);
-
-    final response = await pipeline;
-    if (effectiveRequest.method == 'HEAD' && !response.isUpgraded) {
-      return response.withoutBody();
-    }
-    return response;
+    final downstream = recover(handler);
+    handler = (request) async {
+      final result = await downstream(request);
+      if (result is Response) {
+        return cors?.applyToResponse(request, result) ?? result;
+      }
+      return result;
+    };
+    return logRequests
+        ? LoggingMiddleware(logger: logger).call(handler)
+        : handler;
   }
 
-  /// Handles an incoming raw [HttpRequest].
-  ///
-  /// Delegates request execution to [handle] and either upgrades the
-  /// connection (`101` / hijack) or writes the HTTP response via
-  /// [Response.writeTo].
-  Future<void> handleRequest(HttpRequest rawRequest) async {
-    final Request request;
+  /// Handles a native request through the same pipeline used by the server.
+  Future<Result> handle(Request request) async =>
+      await (await buildHandler())(request);
+
+  /// Starts the native Relic server.
+  Future<RelicServer> start({Object? host, int? port}) async {
+    if (_server != null || _starting != null) {
+      throw StateError('Application is already starting or running.');
+    }
+    final starting = _starting = _start(host ?? this.host, port ?? this.port);
     try {
-      request = Request(rawRequest, maxBodyBytes: maxBodyBytes);
-    } on FormatException {
-      await const BadRequestException('Invalid request headers.')
-          .toResponse()
-          .writeTo(
-            rawRequest.response,
-            isHeadRequest: rawRequest.method == 'HEAD',
-          );
-      return;
-    }
-    final response = await handle(request);
-    if (response.isUpgraded) {
-      await response.performUpgrade(
-        rawRequest,
-        onWebSocket: _server?.trackWebSocket,
-        onSocket: _server?.trackSocket,
-        onError: (error, stackTrace) {
-          logger.error(
-            'Unhandled error in upgraded connection '
-            '${request.method} ${request.uri}',
-            error,
-            stackTrace,
-          );
-        },
-      );
-      return;
-    }
-    await response.writeTo(
-      rawRequest.response,
-      isHeadRequest: request.method == 'HEAD',
-    );
-  }
-
-  Future<void> _ensureInitialized() async {
-    if (_compiledRouter != null) {
-      return;
-    }
-    final existing = _initFuture;
-    if (existing != null) {
-      await existing;
-      return;
-    }
-
-    final init = () async {
-      await setup();
-
-      final rootRouter = SarusRouter(middlewares: middlewares);
-      routes(rootRouter);
-      controllers.forEach(rootRouter.controller);
-      routers.forEach(rootRouter.mount);
-
-      _compiledRouter = rootRouter.compile(
-        defaultHealthHandler: (_) => Response.json({'status': 'ok'}),
-      );
-    }();
-
-    _initFuture = init;
-    try {
-      await init;
-    } on Object {
-      _initFuture = null;
-      rethrow;
+      return await starting;
+    } finally {
+      _starting = null;
     }
   }
 
-  /// Runs [setup], compiles the router graph, and binds the underlying
-  /// [SarusServer].
-  ///
-  /// Optional [host] and [port] override the application defaults (for example,
-  /// passing `port: 0` in tests). Throws a [StateError] if already running.
-  Future<SarusServer> start({Object? host, int? port}) async {
-    if (_server != null) {
-      throw StateError('Application is already running on port $boundPort.');
-    }
-
-    await _ensureInitialized();
-
-    final server = SarusServer(
-      host: host ?? this.host,
-      port: port ?? this.port,
-      handler: handleRequest,
-      logger: logger,
-      securityContext: securityContext,
-      shared: shared,
-      backlog: backlog,
-      idleTimeout: idleTimeout,
-      autoCompress: autoCompress,
-      poweredByHeader: poweredByHeader,
-    );
-    _server = server;
-    try {
-      await server.start();
-    } on Object {
-      _server = null;
-      _compiledRouter = null;
-      _initFuture = null;
-      rethrow;
-    }
-    return server;
+  Future<RelicServer> _start(Object host, int port) async {
+    final handler = await buildHandler();
+    final server = RelicServer(() async {
+      final context = securityContext;
+      final socket = context == null
+          ? await HttpServer.bind(host, port, shared: shared)
+          : await HttpServer.bindSecure(host, port, context, shared: shared);
+      return IOAdapter(socket);
+    });
+    await server.mountAndStart(handler);
+    return _server = server;
   }
 
-  /// Stops the underlying [SarusServer] and clears initialized router state.
+  /// Closes the native Relic server.
   Future<void> stop({bool force = false, Duration? grace}) async {
+    final starting = _starting;
+    if (starting != null) await starting;
     final server = _server;
-    _server = null;
-    _compiledRouter = null;
-    _initFuture = null;
     if (server != null) {
-      await server.stop(force: force, grace: grace ?? shutdownGracePeriod);
+      await server.close(force: force, grace: grace ?? shutdownGracePeriod);
     }
+    _server = null;
+    _handler = null;
   }
 }
 
@@ -328,7 +211,9 @@ abstract final class Sarus {
     final envHost = (rawHost == null || rawHost.isEmpty) ? null : rawHost;
 
     final server = await application.start(host: envHost, port: envPort);
-    application.logger.info('Sarus server listening on ${server.url}');
+    application.logger.info(
+      'Sarus server listening on ${envHost ?? application.host}:${server.port}',
+    );
 
     final shutdownCompleter = Completer<void>();
 

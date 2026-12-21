@@ -118,31 +118,17 @@ void main() {
       },
     );
 
-    test(
-      'documents route selection incompatibility against original Sarus',
-      () {
-        final original = sarus.SarusRouter()
-          ..get('/users/:id', (_) => sarus.Response.text('parameter'))
-          ..post('/users/me', (_) => sarus.Response.text('literal'));
-        final migrated = RelicRouter()
-          ..get('/users/:id', (_) => Response.ok())
-          ..post('/users/me', (_) => Response.ok());
-        expect(
-          original.compile().match('GET', '/users/me')!.isMethodNotAllowed,
-          isFalse,
-        );
-        expect(
-          migrated.lookup(Method.get, '/users/me'),
-          isA<MethodMiss<Handler>>(),
-        );
-      },
-    );
+    test('selects the literal path before testing method compatibility', () {
+      final router = RelicRouter()
+        ..get('/users/:id', (_) => Response.ok())
+        ..post('/users/me', (_) => Response.ok());
+      expect(
+        router.lookup(Method.get, '/users/me'),
+        isA<MethodMiss<Handler>>(),
+      );
+    });
 
-    test('documents wildcard conflict and named-tail migration', () {
-      final original = sarus.SarusRouter()
-        ..get('/files/:id', (_) => const sarus.Response.empty())
-        ..get('/files/*', (_) => const sarus.Response.empty());
-      expect(original.compile, returnsNormally);
+    test('documents wildcard conflict and tail matching', () {
       final router = RelicRouter()..get('/files/:id', (_) => Response.ok());
       expect(
         () => router.get('/files/*', (_) => Response.ok()),
@@ -500,28 +486,7 @@ void main() {
     test('Sarus app answers a Relic HTTP exchange', () async {
       final app = _BridgeApp();
       addTearDown(app.stop);
-      // Only a compatibility experiment for ordinary buffered HTTP responses.
-      // The eventual facade will share Relic request and result state directly.
-      final server = await _serve((request) async {
-        final legacyRequest = sarus.Request.test(
-          method: request.method.value,
-          uri: request.url,
-          headers: request.headers.toMap(),
-          body: await request.body.readAll(maxLength: app.maxBodyBytes),
-        );
-        final response = await app.handle(legacyRequest);
-        final type = response.contentType;
-        return Response(
-          response.statusCode,
-          headers: Headers.fromMap(response.headersAll),
-          body: Body(
-            bytes: await response.readAsBytes(),
-            bodyType: type == null
-                ? null
-                : BodyType(mimeType: MimeType.parse(type.mimeType)),
-          ),
-        );
-      });
+      final server = await _serve(await app.buildHandler());
       final result = await _request(
         server.port,
         '/users/42',
@@ -656,7 +621,13 @@ class _BridgeApp extends sarus.SarusApplication {
   List<sarus.SarusMiddleware> get middlewares => [
     sarus.SarusMiddleware.inline((request, next) async {
       final response = await next(request);
-      return response.copyWith(headers: {'x-bridge-middleware': 'ran'});
+      return response is Response
+          ? response.copyWith(
+              headers: response.headers.transform(
+                (h) => h['x-bridge-middleware'] = ['ran'],
+              ),
+            )
+          : response;
     }),
   ];
 }
@@ -666,11 +637,11 @@ class _BridgeController extends sarus.SarusController {
   String get prefix => '/users';
 
   @override
-  void routes(sarus.SarusRouter router) {
+  void routes(sarus.RelicRouter router) {
     router.post('/:id', (request) async {
       final body = await request.jsonMap();
       return sarus.Response.json({
-        'id': request.param('id'),
+        'id': request.rawPathParameters[#id],
         'name': body['name'],
       }, statusCode: 201);
     });

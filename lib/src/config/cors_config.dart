@@ -1,9 +1,8 @@
 import 'dart:io';
 
 import 'package:meta/meta.dart';
+import 'package:relic/relic.dart';
 import 'package:sarus/src/config/sarus_config.dart';
-import 'package:sarus/src/http/request.dart';
-import 'package:sarus/src/http/response.dart';
 
 /// Cross-Origin Resource Sharing (CORS) configuration.
 @immutable
@@ -50,13 +49,13 @@ class CorsConfig extends SarusConfig {
   /// echoes the single matched request `Origin` (plus `Vary: Origin`), uses `*`
   /// for wildcard origins without credentials, or echoes a single configured
   /// origin when no `Origin` header is present on the request.
-  Map<String, Object> headersFor(Request request, {bool? isPreflight}) {
+  Map<String, String> headersFor(Request request, {bool? isPreflight}) {
     if (allowedOrigins.isEmpty) {
       return const {};
     }
 
-    final requestOrigin = request.header('origin');
-    final preflight = isPreflight ?? request.method == 'OPTIONS';
+    final requestOrigin = request.headers['origin']?.firstOrNull;
+    final preflight = isPreflight ?? request.method == Method.options;
     final hasWildcard = allowedOrigins.contains('*');
 
     String? allowOrigin;
@@ -81,7 +80,7 @@ class CorsConfig extends SarusConfig {
       }
     }
 
-    final headers = <String, Object>{};
+    final headers = <String, String>{};
     if (allowOrigin != null) {
       headers['Access-Control-Allow-Origin'] = allowOrigin;
       headers['Access-Control-Allow-Methods'] = allowedMethods.join(', ');
@@ -109,9 +108,9 @@ class CorsConfig extends SarusConfig {
       return response;
     }
 
-    final updates = Map<String, Object?>.from(corsHeaders);
+    final updates = Map<String, String>.from(corsHeaders);
     if (updates.containsKey('Vary')) {
-      final existingVary = response.headersAll[HttpHeaders.varyHeader];
+      final existingVary = response.headers[HttpHeaders.varyHeader];
       if (existingVary != null && existingVary.isNotEmpty) {
         final merged = {
           for (final item in existingVary)
@@ -123,6 +122,10 @@ class CorsConfig extends SarusConfig {
       }
     }
 
-    return response.copyWith(headers: updates);
+    return response.copyWith(
+      headers: response.headers.transform((headers) {
+        updates.forEach((name, value) => headers[name] = [value]);
+      }),
+    );
   }
 }

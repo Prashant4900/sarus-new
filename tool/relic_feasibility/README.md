@@ -2,6 +2,8 @@
 
 **Result — feasible for the main HTTP engine, with explicit compatibility decisions remaining.** The independent package imports `package:relic/relic.dart` at version 2.1.1 and the local Sarus package for comparison. The existing Sarus runtime and dependency manifest remain unchanged.
 
+The findings and measurements below record the original M1 baseline. Following the native M2 redesign, the bridge test now exercises the actual Sarus handler directly and the benchmark compares current Sarus against bare Relic. The original implementation and historical comparison are available in Git history.
+
 ## Reproduce
 
 From the project root:

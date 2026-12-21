@@ -22,7 +22,7 @@ class App extends SarusApplication {
   List<SarusRouter> get routers => [AuthRouter()];
 
   @override
-  void routes(SarusRouter router) {
+  void routes(RelicRouter router) {
     router.get('/', (_) {
       return Response.json({
         'message': 'Hello from Sarus!',

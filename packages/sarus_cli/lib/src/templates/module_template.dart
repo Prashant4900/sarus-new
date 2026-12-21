@@ -29,7 +29,7 @@ class ${pascal}Middleware extends SarusMiddleware {
   const ${pascal}Middleware();
 
   @override
-  Future<Response> handle(Request request, NextHandler next) async {
+  Future<Result> handle(Request request, NextHandler next) async {
     return await next(request);
   }
 }
@@ -59,7 +59,9 @@ class ${pascal}Endpoint extends SarusEndpoint {
   String get path => '/ping';
 
 $middlewareGetter  @override
-  Future<Response> get(Request request) async {
+  Map<Method, Handler> get handlers => {Method.get: _get};
+
+  Future<Response> _get(Request request) async {
     return Response.json({'module': '$name', 'pong': true});
   }
 }
@@ -84,7 +86,7 @@ class ${pascal}Controller extends SarusController {
   const ${pascal}Controller();
 
 $endpointsGetter  @override
-  void routes(SarusRouter router) {
+  void routes(RelicRouter router) {
     router.get('/', _index);
   }
 

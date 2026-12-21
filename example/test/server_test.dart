@@ -76,7 +76,10 @@ void main() {
         final rootRes = await client.get('/');
         expect(app.isRunning, isFalse);
         expect(rootRes.statusCode, HttpStatus.ok);
-        expect(rootRes.headers['access-control-allow-origin'], '*');
+        expect(
+          rootRes.headers['access-control-allow-origin']?.firstOrNull,
+          '*',
+        );
         expect(await rootRes.readAsJson(), {
           'message': 'Hello from Sarus!',
           'env': 'test',
@@ -117,7 +120,10 @@ void main() {
 
         final optionsRes = await client.options('/');
         expect(optionsRes.statusCode, HttpStatus.noContent);
-        expect(optionsRes.headers['access-control-allow-origin'], '*');
+        expect(
+          optionsRes.headers['access-control-allow-origin']?.firstOrNull,
+          '*',
+        );
 
         final missingRes = await client.get('/missing');
         expect(missingRes.statusCode, HttpStatus.notFound);

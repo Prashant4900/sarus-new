@@ -13,18 +13,20 @@ class _App extends sarus.SarusApplication {
   bool get logRequests => false;
 
   @override
-  void routes(sarus.SarusRouter router) {
+  void routes(sarus.RelicRouter router) {
     router.get(
       '/users/:id',
-      (request) =>
-          sarus.Response.json({'id': request.param('id'), 'message': 'hello'}),
+      (request) => sarus.Response.json({
+        'id': request.rawPathParameters[#id],
+        'message': 'hello',
+      }),
     );
   }
 }
 
 Future<void> main() async {
-  final oldApp = _App();
-  final oldServer = await oldApp.start(
+  final sarusApp = _App();
+  final sarusServer = await sarusApp.start(
     host: InternetAddress.loopbackIPv4,
     port: 0,
   );
@@ -46,7 +48,7 @@ Future<void> main() async {
   );
   try {
     await relicServer.mountAndStart(relicRouter.asHandler);
-    final ports = {'sarus': oldServer.port, 'relic': relicServer.port};
+    final ports = {'sarus': sarusServer.port, 'relic': relicServer.port};
     stdout
       ..writeln(
         'Dart ${Platform.version.split(' ').first}, '
@@ -73,7 +75,7 @@ Future<void> main() async {
     }
   } finally {
     await relicServer.close(force: true);
-    await oldApp.stop(force: true);
+    await sarusApp.stop(force: true);
   }
 }
 

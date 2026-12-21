@@ -1,10 +1,9 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:relic/relic.dart';
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
-import 'package:sarus/src/http/request.dart';
-import 'package:sarus/src/http/response.dart';
 import 'package:sarus/src/logging/sarus_logger.dart';
 
 /// Middleware that logs HTTP request method, path, status code, and latency.
@@ -16,34 +15,45 @@ class LoggingMiddleware extends SarusMiddleware {
   final SarusLogger logger;
 
   @override
-  Future<Response> handle(Request request, NextHandler next) async {
+  Future<Result> handle(Request request, NextHandler next) async {
     final stopwatch = clock.stopwatch()..start();
-    final target = request.uri.hasQuery
-        ? '${request.uri.path}?${request.uri.query}'
-        : request.uri.path;
+    final target = request.url.hasQuery
+        ? '${request.url.path}?${request.url.query}'
+        : request.url.path;
 
     try {
       final response = await next(request);
       stopwatch.stop();
       _logOutcome(
-        request.method,
+        request.method.value,
         target,
-        response.statusCode,
+        response is Response ? response.statusCode : 101,
         stopwatch.elapsedMilliseconds,
       );
       return response;
     } on HttpException catch (error) {
       stopwatch.stop();
       _logOutcome(
-        request.method,
+        request.method.value,
         target,
         error.statusCode,
         stopwatch.elapsedMilliseconds,
       );
       rethrow;
-    } on Object {
+    } on Object catch (error) {
+      final status = switch (error) {
+        HeaderException() => 400,
+        FormException(:final statusCode) => statusCode,
+        MaxBodySizeExceeded() => 413,
+        _ => 500,
+      };
       stopwatch.stop();
-      _logOutcome(request.method, target, 500, stopwatch.elapsedMilliseconds);
+      _logOutcome(
+        request.method.value,
+        target,
+        status,
+        stopwatch.elapsedMilliseconds,
+      );
       rethrow;
     }
   }

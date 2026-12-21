@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,241 +7,228 @@ import 'package:test/test.dart';
 
 import 'support/http_helper.dart';
 
-const _timeout = Duration(seconds: 5);
+final user = ContextProperty<String>();
 
-Future<relic.RelicServer> _serve(relic.Handler handler) async {
-  final server = relic.RelicServer(
-    () => relic.IOAdapter.bind(InternetAddress.loopbackIPv4),
-  );
-  await server.mountAndStart(handler);
-  addTearDown(() => server.close(force: true));
-  return server;
+class _Auth extends SarusMiddleware {
+  const new();
+
+  @override
+  Future<Result> handle(Request request, Handler next) async {
+    if (request.headers['authorization']?.firstOrNull != 'Bearer secret') {
+      throw const UnauthorizedException();
+    }
+    user[request] = 'alice';
+    return await next(request);
+  }
 }
 
-class _StreamingApp extends SarusApplication {
-  new(this.received);
+class _Endpoint extends SarusEndpoint {
+  const new();
 
-  final Completer<void> received;
+  @override
+  String get path => '/:id';
 
+  @override
+  List<SarusMiddleware> get middlewares => const [_Auth()];
+
+  @override
+  Map<Method, Handler> get handlers => {Method.get: _get, Method.post: _post};
+
+  Response _get(Request request) => Response.json({
+    'id': request.rawPathParameters[#id],
+    'user': user.get(request),
+  });
+
+  Future<Response> _post(Request request) async =>
+      Response.json(await request.jsonMap());
+}
+
+class _Controller extends SarusController {
+  const new();
+  @override
+  String get prefix => '/items';
+  @override
+  List<SarusEndpoint> get endpoints => const [_Endpoint()];
+}
+
+class _Feature extends SarusRouter {
+  const new() : super(prefix: '/api');
+  @override
+  List<SarusController> get controllers => const [_Controller()];
+}
+
+class _App extends SarusApplication {
+  int setupCount = 0;
   @override
   bool get logRequests => false;
-
   @override
-  void routes(SarusRouter router) {
-    router.post('/', (request) async {
-      final bytes = <int>[];
-      await for (final chunk in request.byteStream()) {
-        bytes.addAll(chunk);
-        if (!received.isCompleted) received.complete();
-      }
-      return Response.bytes(bytes);
-    });
+  CorsConfig get cors =>
+      const CorsConfig(allowedOrigins: ['https://example.com']);
+  @override
+  List<SarusRouter> get routers => const [_Feature()];
+  @override
+  List<SarusMiddleware> get middlewares => const [
+    RequestIdMiddleware(),
+    SecurityHeadersMiddleware(),
+  ];
+  @override
+  void setup() => setupCount++;
+  @override
+  void routes(RelicRouter router) {
+    router
+      ..post('/echo', (request) async {
+        final value = await request.jsonMap();
+        return relic.Response.ok(
+          body: relic.Body.fromString(value['text'] as String),
+        );
+      })
+      ..post('/value', (request) async => Response.json(await request.json()))
+      ..post(
+        '/limited',
+        (request) async => Response.json(await request.jsonMap(maxLength: 16)),
+      )
+      ..get(
+        '/native',
+        (_) => relic.Response.ok(body: relic.Body.fromString('native')),
+      )
+      ..post('/form', (request) async {
+        final form = await request.urlEncodedForm();
+        return Response.json({
+          'name': form.fields.get(const StringFormField('name')),
+        });
+      })
+      ..get('/error', (_) => throw const BadRequestException('Invalid'));
   }
 }
 
 void main() {
-  group('Relic-backed requests', () {
-    test(
-      'existing Sarus server also reads incoming chunks incrementally',
-      () async {
-        final received = Completer<void>();
-        final app = _StreamingApp(received);
-        await app.start(host: InternetAddress.loopbackIPv4, port: 0);
-        addTearDown(() => app.stop(force: true));
-        final client = HttpClient()..findProxy = (_) => 'DIRECT';
-        addTearDown(() => client.close(force: true));
-        final request = await client.post('127.0.0.1', app.boundPort, '/');
-        request
-          ..bufferOutput = false
-          ..write('first');
-        await request.flush();
-        await received.future.timeout(_timeout);
-        request.write('second');
-        final response = await request.close().timeout(_timeout);
-        expect(await utf8.decodeStream(response), 'firstsecond');
-      },
+  test('response constructors use native Relic bodies and headers', () async {
+    final json = Response.json(
+      {'ok': true},
+      statusCode: 201,
+      headers: Headers.fromMap({
+        'x-custom': ['a', 'b'],
+      }),
     );
+    expect(json, isA<relic.Response>());
+    expect(json.statusCode, 201);
+    expect(json.mimeType, MimeType.json);
+    expect(json.headers['x-custom'], ['a', 'b']);
+    expect(await json.readAsJson(), {'ok': true});
 
-    test(
-      'shares buffered reads between views and enforces stricter limits',
-      () async {
-        final server = await _serve((incoming) async {
-          final request = Request.fromRelic(incoming, params: {'id': '42'});
-          final copy = request.copyWith();
-          final strict = request.copyWith(maxBodyBytes: 3);
-          final reads = await Future.wait([request.bytes(), copy.bytes()]);
-          expect(identical(reads.first, reads.last), isTrue);
-          await expectLater(
-            strict.bytes(),
-            throwsA(isA<PayloadTooLargeException>()),
-          );
-          expect(await request.text(), 'payload');
-          expect(
-            await copy.byteStream().expand((chunk) => chunk).toList(),
-            reads.first,
-          );
-          expect(request.rawOrNull, isNull);
-          expect(request.connectionInfo?.remoteAddress.isLoopback, isTrue);
-          expect(request.header('X-TEST'), 'yes');
-          expect(request.paramInt('id'), 42);
-          final replacement = request.copyWith(
-            bodyBytes: Uint8List.fromList([65]),
-          );
-          expect(await replacement.text(), 'A');
-          expect(await request.text(), 'payload');
-          return Response.json({'ok': true}).toRelic();
-        });
-        final (status, body, _) = await sendHttp(
-          'POST',
-          server.port,
-          '/',
-          body: 'payload',
-          headers: {'x-test': 'yes'},
-        );
-        expect(status, 200);
-        expect(jsonDecode(body), {'ok': true});
-      },
+    final text = Response.text('héllo');
+    expect(text.mimeType, MimeType.plainText);
+    expect(await text.readAsString(), 'héllo');
+    final html = Response.html('<p>Hi</p>');
+    expect(html.mimeType, MimeType.html);
+    expect(await html.readAsString(), '<p>Hi</p>');
+    final data = Uint8List.fromList([1, 2, 3]);
+    final bytes = Response.bytes(data, mimeType: MimeType.octetStream);
+    expect(await bytes.body.readAll(), data);
+    final stream = Response.stream(
+      Stream.value(data),
+      contentLength: data.length,
     );
-
-    test(
-      'streams live chunks once and rejects incompatible buffered reads',
-      () async {
-        final received = Completer<void>();
-        final server = await _serve((incoming) async {
-          final request = Request.fromRelic(incoming, maxBodyBytes: 20);
-          final copy = request.copyWith();
-          final data = <int>[];
-          await for (final chunk in request.byteStream()) {
-            data.addAll(chunk);
-            if (!received.isCompleted) {
-              await expectLater(copy.bytes(), throwsStateError);
-              received.complete();
-            }
-          }
-          await expectLater(copy.byteStream().toList(), throwsStateError);
-          return Response.bytes(data).toRelic();
-        });
-        final client = HttpClient()..findProxy = (_) => 'DIRECT';
-        addTearDown(() => client.close(force: true));
-        final request = await client.post('127.0.0.1', server.port, '/');
-        request
-          ..bufferOutput = false
-          ..write('first');
-        await request.flush();
-        await received.future.timeout(_timeout);
-        request.write('second');
-        final response = await request.close().timeout(_timeout);
-        expect(await utf8.decodeStream(response), 'firstsecond');
-      },
+    expect(stream.body.contentLength, 3);
+    expect(await stream.body.readAll(), data);
+    expect(Response.noContent().statusCode, 204);
+    expect(
+      Response.found(Uri.parse('/next')).headers.location,
+      Uri.parse('/next'),
     );
+  });
 
-    test('maps a streamed size-limit violation to the Sarus error', () async {
-      final server = await _serve((incoming) async {
-        final request = Request.fromRelic(incoming, maxBodyBytes: 4);
-        try {
-          await request.byteStream().drain<void>();
-          return Response.noContent().toRelic();
-        } on PayloadTooLargeException catch (error) {
-          return error.toResponse().toRelic();
-        }
-      });
-      final (status, body, _) = await sendHttp(
-        'POST',
+  test('request JSON helper accepts any JSON value', () async {
+    final client = SarusTestClient(_App());
+    final response = await client.post('/value', json: [1, 2, 3]);
+    expect(await response.readAsJson(), [1, 2, 3]);
+  });
+
+  test('uses Relic requests and responses and shares setup', () async {
+    final app = _App();
+    final client = SarusTestClient(app);
+    final responses = await Future.wait([
+      client.get('/native'),
+      client.post('/echo', json: {'text': 'hello'}),
+    ]);
+    expect(app.setupCount, 1);
+    expect(app.isRunning, isFalse);
+    expect(responses[0], isA<relic.Response>());
+    expect(await responses[0].readAsString(), 'native');
+    expect(await responses[1].readAsString(), 'hello');
+    expect(responses[0].headers['x-request-id'], isNotEmpty);
+    expect(responses[0].headers['x-content-type-options'], ['nosniff']);
+  });
+
+  test('native route graph, explicit verbs and scoped middleware', () async {
+    final client = SarusTestClient(_App());
+    final denied = await client.get('/api/items/42');
+    expect(denied.statusCode, 401);
+    final allowed = await client.get(
+      '/api/items/42',
+      headers: {'authorization': 'Bearer secret'},
+    );
+    expect(await allowed.readAsJson(), {'id': '42', 'user': 'alice'});
+    final unsupported = await client.delete('/api/items/42');
+    expect(unsupported.statusCode, 405);
+    expect(
+      unsupported.headers.allow,
+      containsAll([Method.get, Method.head, Method.post]),
+    );
+  });
+
+  test('JSON errors, limits and CORS apply to native responses', () async {
+    final client = SarusTestClient(_App());
+    final malformed = await client.post('/echo', body: '{');
+    expect(malformed.statusCode, 400);
+    final large = await client.post('/limited', json: {'text': 'x' * 40});
+    expect(large.statusCode, 413);
+    final error = await client.get(
+      '/error',
+      headers: {'origin': 'https://example.com'},
+    );
+    expect(await error.readAsJson(), {'error': 'Invalid'});
+    expect(error.headers['access-control-allow-origin'], [
+      'https://example.com',
+    ]);
+    expect(error.headers['x-request-id'], isNotEmpty);
+    final preflight = await client.options('/native');
+    expect(preflight.statusCode, 204);
+  });
+
+  test('uses Relic native form parsing and native error responses', () async {
+    final client = SarusTestClient(_App());
+    final form = await client.post(
+      '/form',
+      body: 'name=alice',
+      headers: {'content-type': 'application/x-www-form-urlencoded'},
+    );
+    expect(await form.readAsJson(), {'name': 'alice'});
+    final unsupported = await client.post('/form', body: 'name=alice');
+    expect(unsupported.statusCode, 415);
+  });
+
+  test(
+    'network requests use the same Relic pipeline and HEAD framing',
+    () async {
+      final app = _App();
+      final server = await app.start(
+        host: InternetAddress.loopbackIPv4,
+        port: 0,
+      );
+      addTearDown(app.stop);
+      expect(server, isA<RelicServer>());
+      final (status, body, _) = await sendHttp('GET', server.port, '/native');
+      expect(status, 200);
+      expect(body, 'native');
+      final (headStatus, headBody, headers) = await sendHttp(
+        'HEAD',
         server.port,
-        '/',
-        body: '12345',
+        '/native',
       );
-      expect(status, HttpStatus.requestEntityTooLarge);
-      expect(jsonDecode(body), {
-        'error': 'Request body exceeds maximum size of 4 bytes.',
-      });
-    });
-  });
-
-  group('Relic-backed responses', () {
-    test(
-      'reuses buffered responses with cookies, headers and HEAD metadata',
-      () async {
-        final response = Response.json(
-          {'ok': true},
-          headers: {
-            'X-Multi': ['a', 'b'],
-          },
-          cookies: [Cookie('a', '1'), Cookie('b', '2')],
-        );
-        final server = await _serve(
-          (request) =>
-              (request.method == relic.Method.head
-                      ? response.withoutBody()
-                      : response)
-                  .toRelic(),
-        );
-        for (var i = 0; i < 2; i++) {
-          final (status, body, headers) = await sendHttp(
-            'GET',
-            server.port,
-            '/',
-          );
-          expect(status, HttpStatus.ok);
-          expect(jsonDecode(body), {'ok': true});
-          expect(headers['x-multi']?.join(', '), 'a, b');
-          expect(response.toRelic().headers['x-multi'], ['a', 'b']);
-          expect(headers['set-cookie'], hasLength(2));
-          expect(headers.contentType?.mimeType, 'application/json');
-        }
-        final (status, body, headers) = await sendHttp(
-          'HEAD',
-          server.port,
-          '/',
-        );
-        expect(status, HttpStatus.ok);
-        expect(body, isEmpty);
-        expect(headers.contentLength, utf8.encode('{"ok":true}').length);
-        expect(await response.readAsJson(), {'ok': true});
-      },
-    );
-
-    test('wraps a native streamed result without eager buffering', () async {
-      var reads = 0;
-      final source = relic.Body(
-        open: () async* {
-          reads++;
-          yield Uint8List.fromList([1, 2]);
-          yield Uint8List.fromList([3]);
-        },
-        contentLength: 3,
-        bodyType: relic.BodyType(mimeType: relic.MimeType.octetStream),
-      );
-      final original = Response.fromRelic(
-        relic.Response.ok(
-          body: source,
-          headers: relic.Headers.fromMap({
-            'x-original': ['yes'],
-          }),
-        ),
-      );
-      final modified = original.copyWith(
-        headers: {'X-Original': null, 'X-New': 'yes'},
-      );
-      expect(reads, 0);
-      expect(identical(modified.toRelic().body, source), isTrue);
-      expect(modified.headers['x-original'], isNull);
-      expect(modified.headers['x-new'], 'yes');
-      expect(await modified.readAsBytes(), [1, 2, 3]);
-      expect(reads, 1);
-      await expectLater(original.readAsBytes(), throwsStateError);
-    });
-
-    test('maps content type overrides and preserves unknown HEAD length', () {
-      final response = Response.text('hello')
-          .copyWith(headers: {'Content-Type': 'application/json'});
-      expect(response.toRelic().body.bodyType?.mimeType, relic.MimeType.json);
-      final streaming = Response.stream(const Stream.empty());
-      expect(streaming.withoutBody().toRelic().body.contentLength, isNull);
-      expect(
-        streaming.withoutBody().withoutBody().toRelic().body.contentLength,
-        isNull,
-      );
-    });
-  });
+      expect(headStatus, 200);
+      expect(headBody, isEmpty);
+      expect(headers.contentLength, 6);
+    },
+  );
 }

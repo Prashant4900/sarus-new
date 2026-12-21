@@ -1,225 +1,152 @@
-import 'package:http_parser/http_parser.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:relic/relic.dart';
 import 'package:sarus/src/core/application.dart';
-import 'package:sarus/src/http/request.dart';
-import 'package:sarus/src/http/response.dart';
+import 'package:stream_channel/stream_channel.dart';
 
-/// Fast in-memory HTTP test client wired directly to a [SarusApplication].
-///
-/// Dispatches requests through [SarusApplication.handle] without opening TCP
-/// sockets, allowing unit and feature tests to exercise routers, controllers,
-/// endpoints, middlewares, CORS, and error handling directly in memory.
+/// In-process test client using Relic's public adapter interface.
 class SarusTestClient {
-  /// Creates a [SarusTestClient] bound to [application], optionally configuring
-  /// [defaultHeaders] merged onto every request unless overridden per call.
-  new(this.application, {Map<String, Object> defaultHeaders = const {}})
-    : defaultHeaders = Map.unmodifiable(defaultHeaders);
+  /// Creates a test client for an application.
+  new(this.application, {this.defaultHeaders = const {}});
 
-  /// Target application invoked by this test client.
+  /// Application under test.
   final SarusApplication application;
 
-  /// Default headers applied to outgoing synthetic requests.
-  final Map<String, Object> defaultHeaders;
+  /// Default request headers.
+  final Map<String, String> defaultHeaders;
 
-  /// Dispatches a synthetic [method] request to [path] (or [uri]) through
-  /// [application].
+  /// Sends a synthetic request to the native Relic pipeline.
   Future<Response> send(
     String method,
     String path, {
-    Uri? uri,
-    Map<String, Object>? headers,
-    Map<String, Object?>? queryParameters,
-    Object? body,
+    Map<String, String>? headers,
     Object? json,
-    Map<String, String> params = const {},
-    List<String>? remaining,
-    Map<Type, Object>? locals,
-  }) {
-    final mergedHeaders = _mergeHeaders(defaultHeaders, headers);
-    final resolvedUri = _resolveUri(
-      uri ?? Request.parseTestUri(path),
-      queryParameters,
-    );
-    final request = Request.test(
-      method: method,
-      uri: resolvedUri,
-      headers: mergedHeaders.isEmpty ? null : mergedHeaders,
-      body: body,
-      json: json,
-      params: params,
-      remaining: remaining,
-      locals: locals,
-    );
-    return application.handle(request);
+    String? body,
+  }) async {
+    if (json != null && body != null) {
+      throw ArgumentError('Pass either json or body.');
+    }
+    final adapter = _MemoryAdapter();
+    final server = RelicServer(() => adapter);
+    final handler = await application.buildHandler();
+    await server.mountAndStart(handler);
+    try {
+      final uri = Uri.parse('http://localhost').resolve(path);
+      final requestHeaders = Headers.build((target) {
+        defaultHeaders.forEach((name, value) => target[name] = [value]);
+        headers?.forEach((name, value) => target[name] = [value]);
+        if (json != null) target['content-type'] = ['application/json'];
+      });
+      final exchange = _MemoryExchange(
+        Method.parse(method),
+        uri,
+        requestHeaders,
+        body == null && json == null
+            ? Body.empty()
+            : Body(
+                bytes: Uint8List.fromList(
+                  utf8.encode(json == null ? body! : jsonEncode(json)),
+                ),
+              ),
+      );
+      await adapter.sink(exchange);
+      return await exchange.response.future;
+    } finally {
+      await server.close();
+    }
   }
 
-  /// Sends an in-memory `GET` request to [path].
-  Future<Response> get(
-    String path, {
-    Map<String, Object>? headers,
-    Map<String, Object?>? queryParameters,
-    Map<Type, Object>? locals,
-  }) {
-    return send(
-      'GET',
-      path,
-      headers: headers,
-      queryParameters: queryParameters,
-      locals: locals,
-    );
-  }
+  /// Sends GET.
+  Future<Response> get(String path, {Map<String, String>? headers}) =>
+      send('GET', path, headers: headers);
 
-  /// Sends an in-memory `POST` request to [path].
+  /// Sends POST.
   Future<Response> post(
     String path, {
-    Map<String, Object>? headers,
-    Map<String, Object?>? queryParameters,
-    Object? body,
+    Map<String, String>? headers,
     Object? json,
-    Map<Type, Object>? locals,
-  }) {
-    return send(
-      'POST',
-      path,
-      headers: headers,
-      queryParameters: queryParameters,
-      body: body,
-      json: json,
-      locals: locals,
-    );
-  }
+    String? body,
+  }) => send('POST', path, headers: headers, json: json, body: body);
 
-  /// Sends an in-memory `PUT` request to [path].
+  /// Sends PUT.
   Future<Response> put(
     String path, {
-    Map<String, Object>? headers,
-    Map<String, Object?>? queryParameters,
-    Object? body,
+    Map<String, String>? headers,
     Object? json,
-    Map<Type, Object>? locals,
-  }) {
-    return send(
-      'PUT',
-      path,
-      headers: headers,
-      queryParameters: queryParameters,
-      body: body,
-      json: json,
-      locals: locals,
-    );
-  }
+    String? body,
+  }) => send('PUT', path, headers: headers, json: json, body: body);
 
-  /// Sends an in-memory `PATCH` request to [path].
+  /// Sends PATCH.
   Future<Response> patch(
     String path, {
-    Map<String, Object>? headers,
-    Map<String, Object?>? queryParameters,
-    Object? body,
+    Map<String, String>? headers,
     Object? json,
-    Map<Type, Object>? locals,
-  }) {
-    return send(
-      'PATCH',
-      path,
-      headers: headers,
-      queryParameters: queryParameters,
-      body: body,
-      json: json,
-      locals: locals,
-    );
+    String? body,
+  }) => send('PATCH', path, headers: headers, json: json, body: body);
+
+  /// Sends DELETE.
+  Future<Response> delete(String path, {Map<String, String>? headers}) =>
+      send('DELETE', path, headers: headers);
+
+  /// Sends HEAD.
+  Future<Response> head(String path, {Map<String, String>? headers}) =>
+      send('HEAD', path, headers: headers);
+
+  /// Sends OPTIONS.
+  Future<Response> options(String path, {Map<String, String>? headers}) =>
+      send('OPTIONS', path, headers: headers);
+}
+
+final class _MemoryAdapter implements Adapter {
+  late ExchangeSink sink;
+  @override
+  AdapterCapabilities get capabilities => const AdapterCapabilities();
+  @override
+  List<Listener> get listeners => const [];
+  @override
+  ConnectionsInfo get connectionsInfo => (active: 0, closing: 0, idle: 0);
+  @override
+  void start(ExchangeSink sink) => this.sink = sink;
+  @override
+  Future<void> close({bool force = false}) async {}
+}
+
+final class _MemoryExchange implements AdapterExchange {
+  new(this.method, this.url, this.headers, this.body);
+  final Method method;
+  final Uri url;
+  final Headers headers;
+  final Body body;
+  final response = Completer<Response>();
+  final _finished = Completer<ExchangeEnd>();
+  final _cancelled = Completer<void>();
+  @override
+  HttpProtocol get protocol => HttpProtocol.http11;
+  @override
+  Request toRequest(RequestFactory create) =>
+      create(method, this, url: url, headers: headers, body: body);
+  @override
+  void respond(Response result) {
+    response.complete(result);
+    _finished.complete(ExchangeEnd.completed);
   }
 
-  /// Sends an in-memory `DELETE` request to [path].
-  Future<Response> delete(
-    String path, {
-    Map<String, Object>? headers,
-    Map<String, Object?>? queryParameters,
-    Object? body,
-    Object? json,
-    Map<Type, Object>? locals,
-  }) {
-    return send(
-      'DELETE',
-      path,
-      headers: headers,
-      queryParameters: queryParameters,
-      body: body,
-      json: json,
-      locals: locals,
-    );
+  @override
+  void abort() {
+    response.completeError(StateError('Exchange aborted'));
+    _finished.complete(ExchangeEnd.aborted);
   }
 
-  /// Sends an in-memory `HEAD` request to [path].
-  Future<Response> head(
-    String path, {
-    Map<String, Object>? headers,
-    Map<String, Object?>? queryParameters,
-    Map<Type, Object>? locals,
-  }) {
-    return send(
-      'HEAD',
-      path,
-      headers: headers,
-      queryParameters: queryParameters,
-      locals: locals,
-    );
-  }
-
-  /// Sends an in-memory `OPTIONS` request to [path].
-  Future<Response> options(
-    String path, {
-    Map<String, Object>? headers,
-    Map<String, Object?>? queryParameters,
-    Map<Type, Object>? locals,
-  }) {
-    return send(
-      'OPTIONS',
-      path,
-      headers: headers,
-      queryParameters: queryParameters,
-      locals: locals,
-    );
-  }
-
-  static Map<String, Object> _mergeHeaders(
-    Map<String, Object> defaults,
-    Map<String, Object>? overrides,
-  ) {
-    if (defaults.isEmpty && (overrides == null || overrides.isEmpty)) {
-      return const {};
-    }
-    final merged = CaseInsensitiveMap<Object>();
-    defaults.forEach((key, value) => merged[key] = value);
-    overrides?.forEach((key, value) => merged[key] = value);
-    return merged;
-  }
-
-  static Uri _resolveUri(Uri base, Map<String, Object?>? queryParameters) {
-    if (queryParameters == null || queryParameters.isEmpty) {
-      return base;
-    }
-    final merged = <String, Object>{
-      for (final entry in base.queryParametersAll.entries)
-        entry.key: entry.value.length == 1 ? entry.value.first : entry.value,
-    };
-    queryParameters.forEach((key, value) {
-      if (value == null) {
-        merged.remove(key);
-      } else if (value is Iterable<String>) {
-        merged[key] = value.toList();
-      } else if (value is Iterable<Object?>) {
-        merged[key] = value.map((item) => '$item').toList();
-      } else {
-        merged[key] = '$value';
-      }
-    });
-    return merged.isEmpty
-        ? Uri(
-            scheme: base.scheme.isEmpty ? null : base.scheme,
-            userInfo: base.userInfo.isEmpty ? null : base.userInfo,
-            host: base.host.isEmpty ? null : base.host,
-            port: base.hasPort ? base.port : null,
-            path: base.path,
-          )
-        : base.replace(queryParameters: merged);
-  }
+  @override
+  Future<void> get cancelled => _cancelled.future;
+  @override
+  Future<ExchangeEnd> get done => _finished.future;
+  @override
+  StreamChannel<Uint8List> hijack() =>
+      throw UnsupportedError('Use a network test for hijacks.');
+  @override
+  RelicWebSocket upgradeWebSocket(String acceptKey) =>
+      throw UnsupportedError('Use a network test for WebSockets.');
 }

@@ -1,39 +1,34 @@
 import 'dart:async';
 
-import 'package:sarus/src/http/request.dart';
-import 'package:sarus/src/http/response.dart';
+import 'package:relic/relic.dart';
 
-/// Continuation callback invoking the next middleware or final route handler.
-typedef NextHandler = FutureOr<Response> Function(Request request);
+/// Continuation used by class-based Sarus middleware.
+typedef NextHandler = Handler;
 
 /// Function signature for inline middleware handlers.
-typedef MiddlewareHandler = FutureOr<Response> Function(
-  Request request,
-  NextHandler next,
-);
+typedef MiddlewareHandler = FutureOr<Result> Function(Request, Handler);
 
-/// Base class for reusable HTTP middleware.
-///
-/// Subclass [SarusMiddleware] and override [handle] to intercept requests and
-/// responses, or use [SarusMiddleware.inline] for one-off wrappers.
-abstract class SarusMiddleware {
-  /// Creates a [SarusMiddleware].
+/// Class-based convenience for native Relic middleware.
+abstract class SarusMiddleware extends MiddlewareObject {
+  /// Creates middleware.
   const new();
 
-  /// Creates a middleware from an inline [handler] function.
+  /// Creates middleware from an inline handler.
   const factory inline(MiddlewareHandler handler) = _InlineMiddleware;
 
-  /// Processes [request] and delegates to [next] when appropriate.
-  FutureOr<Response> handle(Request request, NextHandler next);
+  /// Processes a native Relic request and delegates to the next handler.
+  FutureOr<Result> handle(Request request, Handler next);
+
+  @override
+  Handler call(Handler next) =>
+      (request) => handle(request, next);
 }
 
 final class _InlineMiddleware extends SarusMiddleware {
   const new(this._handler);
-
   final MiddlewareHandler _handler;
 
   @override
-  FutureOr<Response> handle(Request request, NextHandler next) {
-    return _handler(request, next);
-  }
+  FutureOr<Result> handle(Request request, Handler next) =>
+      _handler(request, next);
 }

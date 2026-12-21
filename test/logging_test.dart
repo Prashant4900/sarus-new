@@ -23,7 +23,7 @@ class _LoggedApp extends SarusApplication {
   CorsConfig? get cors => const CorsConfig();
 
   @override
-  void routes(SarusRouter router) {
+  void routes(RelicRouter router) {
     router
       ..get('/', (_) => Response.text('ok'))
       ..get('/unauth', (_) => throw const UnauthorizedException('Denied'))

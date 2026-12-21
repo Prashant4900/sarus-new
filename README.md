@@ -1,12 +1,12 @@
 # Sarus
 
-A lightweight, class-based HTTP backend framework with Relic-backed request and response primitives and a Dart I/O server, managed as a Dart Pub Workspace with Melos.
+An opinionated Dart backend starter toolkit powered by Relic. Sarus provides project conventions, application setup, developer tooling and small convenience APIs. Relic owns the HTTP engine.
 
 ## Packages
 
 | Package | Path | Description |
 | --- | --- | --- |
-| `sarus` | `.` | Core HTTP server, application lifecycle, config/env, routing, controllers, endpoints, and middleware |
+| `sarus` | `.` | Application conventions, configuration, feature organization and DX helpers |
 | `sarus_cli` | `packages/sarus_cli/` | CLI package exposing the `sarus` command (`bin/sarus.dart`) |
 | `sarus_lint` | `packages/sarus_lint/` | Custom lint and analyzer rules extending `package:lints` for templates and user apps |
 
@@ -39,7 +39,7 @@ import 'package:sarus/sarus.dart';
 
 class App extends SarusApplication {
   @override
-  void routes(SarusRouter router) {
+  void routes(RelicRouter router) {
     router.get('/', (_) => Response.json({'message': 'Hello from Sarus!'}));
   }
 }
@@ -47,19 +47,17 @@ class App extends SarusApplication {
 Future<void> main() => Sarus.start(App());
 ```
 
-Built-in capabilities:
-- Class-based composable `SarusRouter` sub-router graph backed by a `PathTrie` (`literal > :param > * > **/*name`) with cycle, duplicate, and collision checks
-- `SarusController` (grouped routes) and optional verb-per-method `SarusEndpoint` (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`, automatic `HEAD` fallback and `405` with `Allow`)
-- Reusable `SarusMiddleware` (`App → Router → Controller → Endpoint/Route`) with built-in `LoggingMiddleware`, `CorsMiddleware`, `RequestIdMiddleware` (UUID v4), `SecurityHeadersMiddleware`, `BodyLimitMiddleware`, and `TimeoutMiddleware`
-- Relic-backed `Request` / `Response` primitives (cached size-limited body decoding, true request streaming, `FormData` & multipart uploads via `mime`/`http_parser`, cookies, Bearer/Basic auth helpers, redirects, and typed `HttpException` JSON responses)
-- `SarusConfig`, spec-compliant `CorsConfig` (`OPTIONS` preflight, `Vary: Origin`, credentials), and allowlisted flavor-aware `.env` loading via `SarusEnv`
-- Safe static file serving via `createStaticHandler` (traversal & symlink-escape checks, MIME + magic-byte sniffing, `ETag`/`If-None-Match`, `If-Modified-Since`, `Cache-Control`, `HEAD`, `defaultDocument`, `spaFallback`)
-- Real-time support via `webSocketHandler` (`WebSocketChannel`, origin CSRF checks, subprotocol negotiation, `pingInterval`) and `Response.hijack` (`StreamChannel`), tracked for graceful shutdown (`1001 Going Away` + `grace` timeout)
-- Fast in-memory testing via `Request.test`, `SarusApplication.handle`, and `SarusTestClient`
-- Production server options: TLS (`SecurityContext`), `shared` binding, `backlog`, `idleTimeout`, `autoCompress`, `poweredByHeader`, guarded-zone error isolation, `PORT` validation, and graceful `SIGINT`/`SIGTERM` shutdown
-- Companion `sarus` CLI (`create`, `module`, `env`, `dev` watcher/restart, and Docker `build` bundles)
+The `package:sarus/sarus.dart` entry point re-exports Relic’s public API. `Response` extends the native response with `Response.json()`, `Response.text()`, `Response.html()`, `Response.bytes()` and `Response.stream()`. Use `RelicResponse` when working with responses from any native or Sarus handler, such as in middleware. Native `Request` supports `request.json()` and `request.jsonMap(maxLength: ...)` through extensions. Bodies follow Relic’s single-read contract.
 
-Request JSON, text and byte readers share one cached body, including across middleware request copies. Use `request.byteStream()` for incremental, single-use consumption of large bodies. Once unbuffered streaming begins, buffered reads and further streams are unavailable. If a buffered read has already started, `byteStream()` replays that buffer.
+Sarus provides:
+
+- Optional class-based feature organization with `SarusRouter`, `SarusController`, and `SarusEndpoint`. Endpoints declare `Map<Method, Handler> handlers`.
+- Configuration, CORS, structured logging, request IDs, security headers, timeouts and rate limiting.
+- Environment configuration and generated typed environment values.
+- In-process `SarusTestClient` using Relic's public adapter contracts. Use a network test for framing and upgrades.
+- CLI commands for project and module scaffolding, environment generation, hot restart and Docker builds.
+
+Use Relic's native `StaticHandler`, form processing, `WebSocketUpgrade`, `Hijack`, body streaming and server configuration APIs. See the [Relic documentation](https://docs.dartrelic.dev/) and the [migration plan](RELIC_MIGRATION_PLAN.md).
 
 ## Development
 

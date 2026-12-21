@@ -4,3 +4,5 @@ analyzer:
   exclude:
     # The Relic spike is a standalone package with its own analysis command.
     - tool/relic_feasibility/**
+    # Local standalone generated application, outside this workspace.
+    - backend/**

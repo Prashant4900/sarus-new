@@ -12,7 +12,7 @@ class AuthController extends SarusController {
   List<SarusEndpoint> get endpoints => const [MeEndpoint()];
 
   @override
-  void routes(SarusRouter router) {
+  void routes(RelicRouter router) {
     router.post('/login', _login);
   }
 

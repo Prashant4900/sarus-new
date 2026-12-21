@@ -1,14 +1,13 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:io' show HttpStatus;
 import 'dart:math';
 
 import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
+import 'package:relic/relic.dart';
 import 'package:sarus/src/config/cors_config.dart';
 import 'package:sarus/src/http/http_exception.dart';
 import 'package:sarus/src/http/middleware.dart';
-import 'package:sarus/src/http/request.dart';
-import 'package:sarus/src/http/response.dart';
 import 'package:uuid/uuid.dart';
 
 /// Middleware that applies [CorsConfig] headers to outgoing responses and
@@ -24,12 +23,14 @@ class CorsMiddleware extends SarusMiddleware {
   final bool handlePreflight;
 
   @override
-  Future<Response> handle(Request request, NextHandler next) async {
-    if (handlePreflight && request.method == 'OPTIONS') {
-      return config.applyToResponse(request, const Response.empty());
+  Future<Result> handle(Request request, NextHandler next) async {
+    if (handlePreflight && request.method == Method.options) {
+      return config.applyToResponse(request, Response.noContent());
     }
     final response = await next(request);
-    return config.applyToResponse(request, response);
+    return response is Response
+        ? config.applyToResponse(request, response)
+        : response;
   }
 }
 
@@ -46,8 +47,11 @@ final class RequestId {
   String toString() => value;
 }
 
+/// Request-scoped correlation identifier.
+final requestId = ContextProperty<RequestId>();
+
 /// Middleware that propagates or generates a request correlation ID header
-/// (`X-Request-Id` by default), exposes it via `request.get<RequestId>()`, and
+/// (`X-Request-Id` by default), exposes it via `requestId.get(request)`, and
 /// echoes it on the outgoing response.
 class RequestIdMiddleware extends SarusMiddleware {
   /// Creates a [RequestIdMiddleware].
@@ -68,8 +72,8 @@ class RequestIdMiddleware extends SarusMiddleware {
   static const Uuid _uuid = Uuid();
 
   @override
-  Future<Response> handle(Request request, NextHandler next) async {
-    final incoming = request.header(headerName)?.trim();
+  Future<Result> handle(Request request, NextHandler next) async {
+    final incoming = request.headers[headerName]?.firstOrNull?.trim();
     final id =
         (incoming != null &&
             incoming.isNotEmpty &&
@@ -77,9 +81,15 @@ class RequestIdMiddleware extends SarusMiddleware {
         ? incoming
         : (_generator ?? _uuid.v4)();
 
-    request.set<RequestId>(RequestId(id));
+    requestId[request] = RequestId(id);
     final response = await next(request);
-    return response.copyWith(headers: {headerName: id});
+    return response is Response
+        ? response.copyWith(
+            headers: response.headers.transform(
+              (headers) => headers[headerName] = [id],
+            ),
+          )
+        : response;
   }
 }
 
@@ -123,7 +133,7 @@ class SecurityHeadersMiddleware extends SarusMiddleware {
   final String? permissionsPolicy;
 
   @override
-  Future<Response> handle(Request request, NextHandler next) async {
+  Future<Result> handle(Request request, NextHandler next) async {
     final response = await next(request);
     final defaults = <String, String>{
       'X-Content-Type-Options': ?contentTypeOptions,
@@ -138,45 +148,22 @@ class SecurityHeadersMiddleware extends SarusMiddleware {
       'Permissions-Policy': ?permissionsPolicy,
     };
 
-    final existing = response.headersAll;
-    final updates = <String, Object?>{};
+    if (response is! Response) return response;
+    final existing = response.headers;
+    final updates = <String, String>{};
     defaults.forEach((key, value) {
-      if (!existing.containsKey(key)) {
+      if (existing[key] == null) {
         updates[key] = value;
       }
     });
 
-    return updates.isEmpty ? response : response.copyWith(headers: updates);
-  }
-}
-
-/// Middleware that enforces a maximum request body size in bytes, returning
-/// `413 Payload Too Large` when exceeded.
-class BodyLimitMiddleware extends SarusMiddleware {
-  /// Creates a [BodyLimitMiddleware] capping request bodies at [maxBytes].
-  new(this.maxBytes) {
-    if (maxBytes < 0) {
-      throw ArgumentError.value(maxBytes, 'maxBytes', 'Must be >= 0.');
-    }
-  }
-
-  /// Maximum allowed body size in bytes.
-  final int maxBytes;
-
-  @override
-  FutureOr<Response> handle(Request request, NextHandler next) {
-    final contentLength = request.contentLength;
-    if (contentLength > maxBytes) {
-      throw PayloadTooLargeException(
-        'Request body exceeds maximum size of $maxBytes bytes.',
-      );
-    }
-
-    final currentLimit = request.maxBodyBytes;
-    final effectiveLimit = currentLimit == null
-        ? maxBytes
-        : min(currentLimit, maxBytes);
-    return next(request.copyWith(maxBodyBytes: effectiveLimit));
+    return updates.isEmpty
+        ? response
+        : response.copyWith(
+            headers: response.headers.transform((headers) {
+              updates.forEach((key, value) => headers[key] = [value]);
+            }),
+          );
   }
 }
 
@@ -197,8 +184,8 @@ class TimeoutMiddleware extends SarusMiddleware {
   final int statusCode;
 
   @override
-  Future<Response> handle(Request request, NextHandler next) {
-    return Future<Response>.sync(() => next(request)).timeout(
+  Future<Result> handle(Request request, NextHandler next) {
+    return Future<Result>.sync(() => next(request)).timeout(
       timeout,
       onTimeout: () {
         final message = statusCode == HttpStatus.serviceUnavailable
@@ -347,10 +334,12 @@ class RateLimitMiddleware extends SarusMiddleware {
   final String message;
 
   static String _defaultKeyExtractor(Request request) =>
-      request.connectionInfo?.remoteAddress.address ?? 'unknown';
+      identical(request.connectionInfo, ConnectionInfo.empty)
+      ? 'unknown'
+      : request.connectionInfo.remote.address.toString();
 
   @override
-  Future<Response> handle(Request request, NextHandler next) async {
+  Future<Result> handle(Request request, NextHandler next) async {
     final key = keyExtractor(request);
     final decision = await store.consume(
       key,
@@ -373,12 +362,13 @@ class RateLimitMiddleware extends SarusMiddleware {
     final resetEpochSeconds =
         (decision.resetAt.toUtc().millisecondsSinceEpoch / 1000).ceil();
     final response = await next(request);
+    if (response is! Response) return response;
     return response.copyWith(
-      headers: {
-        'X-RateLimit-Limit': '$maxRequests',
-        'X-RateLimit-Remaining': '${decision.remaining}',
-        'X-RateLimit-Reset': '$resetEpochSeconds',
-      },
+      headers: response.headers.transform((headers) {
+        headers['X-RateLimit-Limit'] = ['$maxRequests'];
+        headers['X-RateLimit-Remaining'] = ['${decision.remaining}'];
+        headers['X-RateLimit-Reset'] = ['$resetEpochSeconds'];
+      }),
     );
   }
 }

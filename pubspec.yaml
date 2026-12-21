@@ -1,5 +1,5 @@
 name: sarus
-description: A lightweight raw HTTP backend library built on dart:io.
+description: An opinionated backend starter and developer toolkit powered by Relic.
 version: 1.0.0
 # repository: https://github.com/my_org/my_repo
 
@@ -12,20 +12,13 @@ workspace:
 
 # Add regular dependencies here.
 dependencies:
-  async: ^2.13.1
   clock: ^1.1.3
-  collection: ^1.19.1
-  convert: ^3.1.2
-  http_methods: ^1.1.1
-  http_parser: ^4.1.3
   meta: ^1.19.0
-  mime: ^2.1.0
   path: ^1.9.1
   relic: 2.1.1
   stack_trace: ^1.12.2
   stream_channel: ^2.1.4
   uuid: ^4.7.0
-  web_socket_channel: ^3.0.3
 
 dev_dependencies:
   melos: ^8.10.2

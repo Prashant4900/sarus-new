@@ -1,22 +1,32 @@
+import 'package:relic/relic.dart';
 import 'package:sarus/src/http/middleware.dart';
 import 'package:sarus/src/routing/endpoint.dart';
-import 'package:sarus/src/routing/router.dart';
 
-/// Base class for feature controllers grouping related routes and endpoints.
-abstract class SarusController {
-  /// Creates a [SarusController].
+/// Groups related routes into a feature controller.
+abstract class SarusController implements RouterInjectable {
+  /// Creates a controller.
   const new();
 
-  /// Optional path prefix prepended to all routes and [endpoints] in this
-  /// controller.
+  /// Mount prefix.
   String get prefix => '';
 
-  /// Middlewares applied to every route and endpoint in this controller.
+  /// Middleware scoped to this controller.
   List<SarusMiddleware> get middlewares => const [];
 
-  /// Optional standalone [SarusEndpoint] instances mounted under [prefix].
+  /// Optional standalone endpoints.
   List<SarusEndpoint> get endpoints => const [];
 
-  /// Registers controller routes directly on [router].
-  void routes(SarusRouter router) {}
+  /// Registers routes on a native Relic router.
+  void routes(RelicRouter router) {}
+
+  @override
+  void injectIn(RelicRouter router) {
+    final feature = RelicRouter();
+    routes(feature);
+    endpoints.forEach(feature.inject);
+    for (final middleware in middlewares.reversed) {
+      feature.use('/', middleware.call);
+    }
+    router.attach(prefix.isEmpty ? '/' : prefix, feature);
+  }
 }

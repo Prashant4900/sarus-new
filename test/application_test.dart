@@ -13,7 +13,8 @@ class _RoutedApp extends SarusApplication {
   new({this.corsConfig, this.customOnError});
 
   final CorsConfig? corsConfig;
-  final FutureOr<Response> Function(Request, Object, StackTrace)? customOnError;
+  final FutureOr<RelicResponse> Function(Request, Object, StackTrace)?
+  customOnError;
   bool setupCalled = false;
 
   @override
@@ -28,7 +29,7 @@ class _RoutedApp extends SarusApplication {
   }
 
   @override
-  FutureOr<Response> onError(
+  FutureOr<RelicResponse> onError(
     Request request,
     Object error,
     StackTrace stackTrace,
@@ -44,12 +45,18 @@ class _RoutedApp extends SarusApplication {
   List<SarusMiddleware> get middlewares => [
     SarusMiddleware.inline((request, next) async {
       final response = await next(request);
-      return response.copyWith(headers: {'X-Middleware': 'ran'});
+      return response is RelicResponse
+          ? response.copyWith(
+              headers: response.headers.transform(
+                (h) => h['X-Middleware'] = ['ran'],
+              ),
+            )
+          : response;
     }),
   ];
 
   @override
-  void routes(SarusRouter router) {
+  void routes(RelicRouter router) {
     router
       ..get('/', (_) => Response.text('home'))
       ..post('/items', (_) => Response.json({'created': true}, statusCode: 201))
@@ -146,7 +153,7 @@ void main() {
           ),
           customOnError: (req, error, _) => Response.json({
             'customError': '$error',
-            'path': req.uri.path,
+            'path': req.url.path,
           }, statusCode: HttpStatus.internalServerError),
         );
         await app.start(host: InternetAddress.loopbackIPv4, port: 0);
