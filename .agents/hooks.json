@@ -1,0 +1,11 @@
+{
+  "memory-summary": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/sync_memory.py --format antigravity",
+        "timeout": 10
+      }
+    ]
+  }
+}
