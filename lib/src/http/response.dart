@@ -4,8 +4,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:async/async.dart';
 import 'package:http_parser/http_parser.dart';
+import 'package:relic/relic.dart' as relic;
 import 'package:sarus/src/http/header_utils.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:web_socket_channel/io.dart';
@@ -52,28 +52,56 @@ class Response {
     this.cookies = const [],
     this.bufferOutput = true,
   }) : _stringBody = body,
-       _bytes = null,
-       _stream = null,
+       _relicBody = null,
        _upgrade = null,
        _encoding = utf8,
        _rawHeaders = headers,
-       _normalizedHeaders = null,
+       _relicHeaders = null,
+       _bodyOmitted = false,
        contentLength = null;
 
-  const new _raw({
+  new _raw({
     required this.statusCode,
-    required Map<String, List<String>> headers,
-    this._stringBody,
-    this._bytes,
-    this._stream,
+    required relic.Headers headers,
+    String? stringBody,
+    Uint8List? bytes,
+    Stream<List<int>>? stream,
+    relic.Body? body,
     this._upgrade,
-    this._encoding = utf8,
+    this._bodyOmitted = false,
+    Encoding encoding = utf8,
     this.contentType,
     this.cookies = const [],
     this.bufferOutput = true,
     this.contentLength,
-  }) : _rawHeaders = const {},
-       _normalizedHeaders = headers;
+  }) : _stringBody = stringBody,
+       _relicBody =
+           body ??
+           _createBody(
+             headers: headers,
+             contentType: contentType,
+             encoding: encoding,
+             stringBody: stringBody,
+             bytes: bytes,
+             stream: stream,
+             contentLength: contentLength,
+           ),
+       _encoding = encoding,
+       _rawHeaders = const {},
+       _relicHeaders = headers;
+
+  /// Wraps a Relic HTTP response, sharing its body and headers.
+  new fromRelic(relic.Response response)
+    : this._raw(
+        statusCode: response.statusCode,
+        headers: response.headers,
+        body: response.body,
+        contentType: response.body.bodyType == null
+            ? null
+            : ContentType.parse(response.body.bodyType!.toHeaderValue()),
+        encoding: response.body.bodyType?.encoding ?? utf8,
+        contentLength: response.body.contentLength,
+      );
 
   /// Creates a JSON-encoded response with `Content-Type: application/json`.
   factory json(
@@ -84,7 +112,7 @@ class Response {
   }) {
     return Response._raw(
       statusCode: statusCode,
-      headers: _normalizeHeaders(headers),
+      headers: buildHeaders(headers),
       stringBody: jsonEncode(data),
       contentType: ContentType.json,
       cookies: List.unmodifiable(cookies),
@@ -101,7 +129,7 @@ class Response {
   }) {
     return Response._raw(
       statusCode: statusCode,
-      headers: _normalizeHeaders(headers),
+      headers: buildHeaders(headers),
       stringBody: text,
       encoding: encoding,
       contentType: ContentType('text', 'plain', charset: encoding.name),
@@ -119,7 +147,7 @@ class Response {
   }) {
     return Response._raw(
       statusCode: statusCode,
-      headers: _normalizeHeaders(headers),
+      headers: buildHeaders(headers),
       stringBody: html,
       encoding: encoding,
       contentType: ContentType('text', 'html', charset: encoding.name),
@@ -139,10 +167,10 @@ class Response {
     ContentType? contentType,
     List<Cookie> cookies = const [],
   }) {
-    final normalized = _normalizeHeaders(headers);
+    final normalized = buildHeaders(headers);
     final resolvedType =
         contentType ??
-        (_hasHeader(normalized, HttpHeaders.contentTypeHeader)
+        (normalized[HttpHeaders.contentTypeHeader] != null
             ? null
             : ContentType.binary);
     return Response._raw(
@@ -169,7 +197,7 @@ class Response {
   }) {
     return Response._raw(
       statusCode: statusCode,
-      headers: _normalizeHeaders(headers),
+      headers: buildHeaders(headers),
       stream: stream,
       contentType: contentType,
       contentLength: contentLength,
@@ -192,7 +220,7 @@ class Response {
     };
     return Response._raw(
       statusCode: statusCode,
-      headers: _normalizeHeaders(merged),
+      headers: buildHeaders(merged),
       stringBody: body,
       cookies: List.unmodifiable(cookies),
     );
@@ -230,7 +258,7 @@ class Response {
   factory noContent({Map<String, Object> headers = const {}}) {
     return Response._raw(
       statusCode: HttpStatus.noContent,
-      headers: _normalizeHeaders(headers),
+      headers: buildHeaders(headers),
     );
   }
 
@@ -240,12 +268,12 @@ class Response {
     Map<String, Object> headers = const {},
     this.cookies = const [],
   }) : _stringBody = null,
-       _bytes = null,
-       _stream = null,
+       _relicBody = null,
        _upgrade = null,
        _encoding = utf8,
        _rawHeaders = headers,
-       _normalizedHeaders = null,
+       _relicHeaders = null,
+       _bodyOmitted = false,
        contentType = null,
        bufferOutput = true,
        contentLength = null;
@@ -297,7 +325,7 @@ class Response {
 
     return Response._raw(
       statusCode: HttpStatus.switchingProtocols,
-      headers: _normalizeHeaders(headers),
+      headers: buildHeaders(headers),
       upgrade: upgrade,
     );
   }
@@ -327,7 +355,7 @@ class Response {
 
     return Response._raw(
       statusCode: statusCode,
-      headers: _normalizeHeaders(headers),
+      headers: buildHeaders(headers),
       upgrade: upgrade,
     );
   }
@@ -348,12 +376,23 @@ class Response {
   final int? contentLength;
 
   final String? _stringBody;
-  final Uint8List? _bytes;
-  final Stream<List<int>>? _stream;
+  final relic.Body? _relicBody;
   final ResponseUpgradeAction? _upgrade;
   final Encoding _encoding;
   final Map<String, Object> _rawHeaders;
-  final Map<String, List<String>>? _normalizedHeaders;
+  final relic.Headers? _relicHeaders;
+  final bool _bodyOmitted;
+
+  relic.Headers get _headerStore => _relicHeaders ?? buildHeaders(_rawHeaders);
+
+  relic.Body get _messageBody =>
+      _relicBody ??
+      _createBody(
+        headers: _headerStore,
+        contentType: contentType,
+        encoding: _encoding,
+        stringBody: _stringBody,
+      );
 
   /// Whether this response upgrades or hijacks the underlying connection
   /// instead of writing a standard HTTP body via [writeTo].
@@ -387,7 +426,7 @@ class Response {
   /// Multi-value response headers keyed by header name (case-insensitive lookup
   /// is preserved when merging via [copyWith]).
   Map<String, List<String>> get headersAll {
-    return _normalizedHeaders ?? _normalizeHeaders(_rawHeaders);
+    return headerMap(_headerStore);
   }
 
   /// Flattened case-insensitive view of response headers (`values.join(', ')`).
@@ -401,32 +440,54 @@ class Response {
     return UnmodifiableMapView(flat);
   }
 
-  /// Streams the response body as bytes.
-  ///
-  /// For non-stream responses, emits a single chunk when a body is present.
+  /// Streams the response body as bytes. Buffered responses can be replayed;
+  /// a streamed response can be consumed only once.
   Stream<List<int>> byteStream() {
-    final stream = _stream;
-    if (stream != null) {
-      return stream;
-    }
-    final bytes = _encodedBytes();
-    if (bytes == null || bytes.isEmpty) {
-      return const Stream.empty();
-    }
-    return Stream<List<int>>.value(bytes);
+    final body = _messageBody;
+    final buffered = body.bytes;
+    return buffered == null
+        ? body.read()
+        : buffered.isEmpty
+        ? const Stream.empty()
+        : Stream<List<int>>.value(buffered);
   }
 
   /// Reads the response body as bytes.
   Future<Uint8List> readAsBytes() async {
-    final buffered = _encodedBytes();
-    if (buffered != null) {
-      return buffered;
+    final body = _messageBody;
+    final bytes = body.bytes;
+    if (bytes == null) return await body.readAll();
+    return _stringBody == null ? bytes : Uint8List.fromList(bytes);
+  }
+
+  /// Converts an ordinary HTTP response into a Relic response. A buffered
+  /// response can be sent again, while a stream retains single consumption.
+  /// Connection upgrades remain owned by the current server transport.
+  relic.Response toRelic() {
+    if (isUpgraded) {
+      throw StateError('Connection upgrades use the current server transport.');
     }
-    final stream = _stream;
-    if (stream == null) {
-      return Uint8List(0);
-    }
-    return await collectBytes(stream);
+    final headers = cookies.isEmpty
+        ? _headerStore
+        : _headerStore.transform((builder) {
+            for (final cookie in cookies) {
+              builder.add(relic.HeaderName.setCookie, cookie.toString());
+            }
+          });
+    final body = _messageBody;
+    // A HEAD copy carries the length of its original representation even
+    // though its public read helpers expose an empty body.
+    final bytes = body.bytes;
+    final outgoingBody = _bodyOmitted
+        ? relic.Body(
+            open: () => const Stream.empty(),
+            contentLength: contentLength,
+            bodyType: body.bodyType,
+          )
+        : bytes == null
+        ? body
+        : relic.Body(bytes: bytes, bodyType: body.bodyType);
+    return relic.Response(statusCode, headers: headers, body: outgoingBody);
   }
 
   /// Decodes the response body as a string using [encoding].
@@ -449,11 +510,14 @@ class Response {
   /// headers, [contentType], and known [contentLength] (used for `HEAD`
   /// responses).
   Response withoutBody() {
-    final knownLength = _encodedBytes()?.length ?? contentLength;
+    final knownLength = _bodyOmitted
+        ? contentLength
+        : _messageBody.contentLength;
     return Response._raw(
       statusCode: statusCode,
-      headers: headersAll,
+      headers: _headerStore,
       upgrade: _upgrade,
+      bodyOmitted: true,
       encoding: _encoding,
       contentType: contentType,
       cookies: cookies,
@@ -475,29 +539,56 @@ class Response {
     bool? bufferOutput,
     List<Cookie>? cookies,
   }) {
-    final mergedHeaders = _mergeHeaders(headersAll, headers);
+    final mergedHeaders = headers == null || headers.isEmpty
+        ? _headerStore
+        : _headerStore.transform((builder) {
+            for (final entry in headers.entries) {
+              final value = entry.value;
+              builder[entry.key] = value == null
+                  ? null
+                  : coerceHeaderValues(value);
+            }
+          });
+    final nextContentType = identical(contentType, _unset)
+        ? this.contentType
+        : contentType as ContentType?;
 
+    final relic.Body nextBody;
     var nextStringBody = _stringBody;
-    var nextBytes = _bytes;
-    var nextStream = _stream;
     var nextLength = contentLength;
-
-    if (!identical(body, _unset)) {
+    var nextBodyOmitted = _bodyOmitted;
+    if (identical(body, _unset)) {
+      final currentBody = _messageBody;
+      final changesType =
+          !identical(contentType, _unset) ||
+          (headers?.keys.any(
+                (name) => name.toLowerCase() == HttpHeaders.contentTypeHeader,
+              ) ??
+              false);
+      final currentType = currentBody.bodyType;
+      final nextType = changesType
+          ? _bodyType(mergedHeaders, nextContentType)
+          : currentType;
+      nextBody = currentType?.toHeaderValue() == nextType?.toHeaderValue()
+          ? currentBody
+          : _withBodyType(currentBody, nextType);
+    } else {
       nextStringBody = null;
-      nextBytes = null;
-      nextStream = null;
       nextLength = null;
+      nextBodyOmitted = false;
+      Uint8List? bytes;
+      Stream<List<int>>? stream;
       switch (body) {
         case null:
           break;
-        case final String text:
-          nextStringBody = text;
-        case final Uint8List data:
-          nextBytes = data;
-        case final List<int> data:
-          nextBytes = Uint8List.fromList(data);
-        case final Stream<List<int>> stream:
-          nextStream = stream;
+        case final String value:
+          nextStringBody = value;
+        case final Uint8List value:
+          bytes = value;
+        case final List<int> value:
+          bytes = Uint8List.fromList(value);
+        case final Stream<List<int>> value:
+          stream = value;
         default:
           throw ArgumentError.value(
             body,
@@ -505,19 +596,23 @@ class Response {
             'Expected String, List<int>, Stream<List<int>>, or null.',
           );
       }
+      nextBody = _createBody(
+        headers: mergedHeaders,
+        contentType: nextContentType,
+        encoding: _encoding,
+        stringBody: nextStringBody,
+        bytes: bytes,
+        stream: stream,
+      );
     }
-
-    final nextContentType = identical(contentType, _unset)
-        ? this.contentType
-        : contentType as ContentType?;
 
     return Response._raw(
       statusCode: statusCode ?? this.statusCode,
       headers: mergedHeaders,
       stringBody: nextStringBody,
-      bytes: nextBytes,
-      stream: nextStream,
+      body: nextBody,
       upgrade: _upgrade,
+      bodyOmitted: nextBodyOmitted,
       encoding: _encoding,
       contentType: nextContentType,
       cookies: cookies == null ? this.cookies : List.unmodifiable(cookies),
@@ -538,18 +633,18 @@ class Response {
       ..statusCode = statusCode
       ..bufferOutput = bufferOutput;
 
-    final allHeaders = headersAll;
+    final headers = _headerStore;
     if (contentType != null &&
-        !_hasHeader(allHeaders, HttpHeaders.contentTypeHeader)) {
+        !headers.contains(relic.HeaderName.contentType)) {
       httpResponse.headers.contentType = contentType;
     }
 
-    allHeaders.forEach((name, values) {
-      httpResponse.headers.removeAll(name);
-      for (final value in values) {
-        httpResponse.headers.add(name, value);
+    for (final name in headers.names) {
+      httpResponse.headers.removeAll(name.lower);
+      for (final value in headers.values(name)) {
+        httpResponse.headers.add(name.lower, value);
       }
-    });
+    }
 
     if (cookies.isNotEmpty) {
       httpResponse.cookies.addAll(cookies);
@@ -559,36 +654,80 @@ class Response {
         statusCode < 200 ||
         statusCode == HttpStatus.noContent ||
         statusCode == HttpStatus.notModified;
-    final hasTransferEncoding = _hasHeader(
-      allHeaders,
-      HttpHeaders.transferEncodingHeader,
+    final hasTransferEncoding = headers.contains(
+      relic.HeaderName.transferEncoding,
     );
 
-    final buffered = _encodedBytes();
-    final knownLength = buffered?.length ?? contentLength;
+    final body = _messageBody;
+    final buffered = body.bytes;
+    final knownLength = _bodyOmitted ? contentLength : body.contentLength;
     if (!bodyForbidden && !hasTransferEncoding && knownLength != null) {
       httpResponse.contentLength = knownLength;
     }
 
     if (!isHeadRequest && !bodyForbidden) {
-      if (buffered != null && buffered.isNotEmpty) {
-        httpResponse.add(buffered);
-      } else if (_stream != null) {
-        await httpResponse.addStream(_stream);
+      if (buffered != null) {
+        if (buffered.isNotEmpty) httpResponse.add(buffered);
+      } else {
+        await httpResponse.addStream(body.read());
       }
     }
 
     await httpResponse.close();
   }
 
-  Uint8List? _encodedBytes() {
-    if (_bytes != null) {
-      return _bytes;
+  static relic.Body _createBody({
+    required relic.Headers headers,
+    required ContentType? contentType,
+    required Encoding encoding,
+    String? stringBody,
+    Uint8List? bytes,
+    Stream<List<int>>? stream,
+    int? contentLength,
+  }) {
+    final type = _bodyType(headers, contentType);
+    if (stream != null) {
+      return relic.Body(
+        stream: stream.map(
+          (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+        ),
+        contentLength: contentLength,
+        bodyType: type,
+      );
     }
-    if (_stringBody != null) {
-      return Uint8List.fromList(_encoding.encode(_stringBody));
-    }
-    return null;
+    return relic.Body(
+      bytes:
+          bytes ??
+          (stringBody == null
+              ? Uint8List(0)
+              : Uint8List.fromList(encoding.encode(stringBody))),
+      bodyType: type,
+    );
+  }
+
+  static relic.BodyType? _bodyType(
+    relic.Headers headers,
+    ContentType? contentType,
+  ) {
+    final type =
+        headers.contentType ??
+        (contentType == null
+            ? null
+            : relic.Headers.fromMap({
+                HttpHeaders.contentTypeHeader: [contentType.toString()],
+              }).contentType);
+    return type == null ? null : relic.BodyType.fromContentType(type);
+  }
+
+  static relic.Body _withBodyType(relic.Body source, relic.BodyType? type) {
+    final bytes = source.bytes;
+    return bytes == null
+        ? relic.Body(
+            open: source.read,
+            contentLength: source.contentLength,
+            bodyType: type,
+          )
+        : relic.Body(bytes: bytes, bodyType: type);
   }
 
   static void _runUpgradeCallback(
@@ -605,40 +744,5 @@ class Response {
             }
           }),
     );
-  }
-
-  static bool _hasHeader(Map<String, List<String>> headers, String name) {
-    return headers.containsKey(name);
-  }
-
-  static Map<String, List<String>> _normalizeHeaders(Map<String, Object> raw) {
-    if (raw.isEmpty) {
-      return const {};
-    }
-    final result = CaseInsensitiveMap<List<String>>();
-    raw.forEach((key, value) {
-      result[key] = coerceHeaderValues(value);
-    });
-    return UnmodifiableMapView(result);
-  }
-
-  static Map<String, List<String>> _mergeHeaders(
-    Map<String, List<String>> existing,
-    Map<String, Object?>? updates,
-  ) {
-    if (updates == null || updates.isEmpty) {
-      return existing;
-    }
-    final result = CaseInsensitiveMap<List<String>>();
-    existing.forEach((key, values) {
-      result[key] = List.unmodifiable(values);
-    });
-    updates.forEach((key, value) {
-      result.remove(key);
-      if (value != null) {
-        result[key] = coerceHeaderValues(value);
-      }
-    });
-    return UnmodifiableMapView(result);
   }
 }

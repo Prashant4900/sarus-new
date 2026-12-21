@@ -1,4 +1,4 @@
-/// A minimal raw HTTP backend built directly on `dart:io`.
+/// A lightweight HTTP backend with Relic-backed request and response APIs.
 ///
 /// Build applications by extending [SarusApplication] and starting them with
 /// [Sarus.start], compose features with [SarusRouter], [SarusController],

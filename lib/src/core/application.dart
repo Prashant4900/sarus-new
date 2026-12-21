@@ -184,7 +184,18 @@ abstract class SarusApplication {
   /// connection (`101` / hijack) or writes the HTTP response via
   /// [Response.writeTo].
   Future<void> handleRequest(HttpRequest rawRequest) async {
-    final request = Request(rawRequest, maxBodyBytes: maxBodyBytes);
+    final Request request;
+    try {
+      request = Request(rawRequest, maxBodyBytes: maxBodyBytes);
+    } on FormatException {
+      await const BadRequestException('Invalid request headers.')
+          .toResponse()
+          .writeTo(
+            rawRequest.response,
+            isHeadRequest: rawRequest.method == 'HEAD',
+          );
+      return;
+    }
     final response = await handle(request);
     if (response.isUpgraded) {
       await response.performUpgrade(

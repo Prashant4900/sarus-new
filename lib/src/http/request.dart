@@ -4,8 +4,8 @@ import 'dart:io' hide HttpException;
 import 'dart:io' as io show HttpException;
 import 'dart:typed_data';
 
-import 'package:collection/collection.dart';
 import 'package:http_parser/http_parser.dart';
+import 'package:relic/relic.dart' as relic;
 import 'package:sarus/src/http/form_data.dart';
 import 'package:sarus/src/http/header_utils.dart';
 import 'package:sarus/src/http/http_exception.dart';
@@ -13,8 +13,8 @@ import 'package:sarus/src/http/http_exception.dart';
 const Object _unset = Object();
 final _whitespace = RegExp(r'\s+');
 
-/// Wrapper around an incoming HTTP request (either `dart:io`'s [HttpRequest] or
-/// an in-memory [Request.test]) providing route params, query helpers,
+/// Relic-backed wrapper around an incoming HTTP request or an in-memory
+/// [Request.test], providing route params, query helpers,
 /// size-limited & race-safe cached body decoding, form/multipart parsing,
 /// cookies, auth header helpers, and typed request-scoped locals.
 class Request {
@@ -31,16 +31,47 @@ class Request {
     Map<String, List<String>>? headersOverride,
     Uint8List? preloadedBytes,
   }) : this._(
-         raw,
+         raw: raw,
          params: params,
          remaining: remaining,
          locals: locals,
          maxBodyBytes: maxBodyBytes,
          hasExplicitMaxBodyBytes: maxBodyBytes != defaultMaxBodyBytes,
-         uriOverride: uriOverride,
-         methodOverride: methodOverride,
-         headersOverride: headersOverride,
-         preloadedBytes: preloadedBytes,
+         uri: uriOverride ?? raw.uri,
+         method: methodOverride ?? raw.method,
+         headers: headersOverride == null
+             ? _headersFromHttpRequest(raw)
+             : relic.Headers.fromMap(headersOverride),
+         body: _RequestBody(
+           preloadedBytes == null
+               ? relic.Body(
+                   open: () => raw,
+                   contentLength: raw.contentLength < 0
+                       ? null
+                       : raw.contentLength,
+                 )
+               : relic.Body(bytes: preloadedBytes),
+         ),
+       );
+
+  /// Wraps a Relic request without reading or copying its incoming body.
+  ///
+  /// Route registration supplies [params] and [remaining] when appropriate.
+  new fromRelic(
+    relic.Request request, {
+    Map<String, String> params = const {},
+    List<String>? remaining,
+    int? maxBodyBytes = defaultMaxBodyBytes,
+  }) : this._(
+         relicRequest: request,
+         params: params,
+         remaining: remaining,
+         maxBodyBytes: maxBodyBytes,
+         hasExplicitMaxBodyBytes: maxBodyBytes != defaultMaxBodyBytes,
+         uri: request.url,
+         method: request.method.value,
+         headers: _headersFromRelic(request),
+         body: _RequestBody(request.body),
        );
 
   /// Creates an in-memory [Request] for testing handlers, controllers,
@@ -108,42 +139,51 @@ class Request {
     );
 
     return Request._(
-      null,
       params: params,
       remaining: remaining,
       locals: locals,
       maxBodyBytes: resolvedMaxBodyBytes,
       hasExplicitMaxBodyBytes: hasCustomLimit,
-      uriOverride: resolvedUri,
-      methodOverride: normalizedMethod,
-      headersOverride: UnmodifiableMapView(normalizedHeaders),
-      preloadedBytes: preloadedBytes,
-      headersNormalized: true,
+      uri: resolvedUri,
+      method: normalizedMethod,
+      headers: relic.Headers.fromMap(normalizedHeaders),
+      body: _RequestBody(relic.Body(bytes: preloadedBytes)),
     );
   }
 
-  new _(
-    this._raw, {
+  new _({
+    required this.uri,
+    required String method,
+    required this._headers,
+    required this._body,
+    this._raw,
+    this._relicRequest,
     Map<String, String> params = const {},
     List<String>? remaining,
     Map<Type, Object>? locals,
     this.maxBodyBytes = defaultMaxBodyBytes,
     this.hasExplicitMaxBodyBytes = false,
-    this._uriOverride,
-    this._methodOverride,
-    Map<String, List<String>>? headersOverride,
-    this._preloadedBytes,
-    bool headersNormalized = false,
-  }) : params = Map.unmodifiable(params),
+  }) : method = method.toUpperCase(),
+       params = Map.unmodifiable(params),
        _remaining = remaining == null ? null : List.unmodifiable(remaining),
-       _locals = locals ?? {},
-       _headersOverride = headersOverride == null
-           ? null
-           : (headersNormalized
-                 ? headersOverride
-                 : UnmodifiableMapView(
-                     CaseInsensitiveMap<List<String>>.from(headersOverride),
-                   ));
+       _locals = locals ?? {};
+
+  static relic.Headers _headersFromRelic(relic.Request request) {
+    final type = request.body.bodyType;
+    if (type == null ||
+        request.headers.contains(relic.HeaderName.contentType)) {
+      return request.headers;
+    }
+    return request.headers.transform((headers) {
+      headers[relic.HeaderName.contentType] = [type.toHeaderValue()];
+    });
+  }
+
+  static relic.Headers _headersFromHttpRequest(HttpRequest request) {
+    final headers = <String, List<String>>{};
+    request.headers.forEach((name, values) => headers[name] = values);
+    return relic.Headers.fromMap(headers);
+  }
 
   /// Parses a relative path or full URL string for [Request.test].
   static Uri parseTestUri(String path) {
@@ -178,28 +218,27 @@ class Request {
   static const int defaultMaxBodyBytes = 10 * 1024 * 1024;
 
   final HttpRequest? _raw;
+  final relic.Request? _relicRequest;
 
   /// Underlying `dart:io` [HttpRequest], or throws [StateError] when running on
-  /// an in-memory [Request.test].
+  /// an in-memory [Request.test] or a Relic request.
   HttpRequest get raw {
     final request = _raw;
     if (request == null) {
-      throw StateError(
-        'No underlying HttpRequest for an in-memory Request.test instance.',
-      );
+      throw StateError('This request has no underlying dart:io HttpRequest.');
     }
     return request;
   }
 
   /// Underlying `dart:io` [HttpRequest], or `null` for an in-memory
-  /// [Request.test].
+  /// [Request.test] or a Relic request.
   HttpRequest? get rawOrNull => _raw;
 
   /// Path parameters matched by the router (for example, `{'id': '42'}`).
   final Map<String, String> params;
 
   /// Maximum allowed body size in bytes when reading via [bytes], [text],
-  /// [json], or [formData], or `null` for unlimited.
+  /// [json], [formData], or [byteStream], or `null` for unlimited.
   final int? maxBodyBytes;
 
   /// Whether [maxBodyBytes] was explicitly customized on this request.
@@ -207,10 +246,8 @@ class Request {
 
   final List<String>? _remaining;
   final Map<Type, Object> _locals;
-  final Uri? _uriOverride;
-  final String? _methodOverride;
-  final Map<String, List<String>>? _headersOverride;
-  final Uint8List? _preloadedBytes;
+  final relic.Headers _headers;
+  final _RequestBody _body;
 
   /// Trailing path segments captured by a catch-all (`**` / `*name`) route.
   List<String> get remaining => _remaining ?? const [];
@@ -219,69 +256,37 @@ class Request {
   /// (including an empty list when matched at the catch-all prefix itself).
   bool get hasRemaining => _remaining != null;
 
-  Completer<Uint8List>? _bytesCompleter;
   HttpConnectionInfo? _cachedConnectionInfo;
   bool _connectionInfoResolved = false;
-  HttpHeaders? _inMemoryHeaders;
+  HttpHeaders? _httpHeaders;
 
   /// HTTP method in uppercase (for example, `'GET'`).
-  String get method => (_methodOverride ?? raw.method).toUpperCase();
+  final String method;
 
   /// Request URI.
-  Uri get uri => _uriOverride ?? raw.uri;
+  final Uri uri;
 
   /// Declared `Content-Length` in bytes (or buffered length for
   /// [Request.test]), or `-1` when unknown.
   int get contentLength {
-    final lengthHeader = header(HttpHeaders.contentLengthHeader);
-    if (lengthHeader != null) {
-      final parsed = int.tryParse(lengthHeader.trim());
-      if (parsed != null && parsed >= 0) {
-        return parsed;
-      }
-    }
-    final preloaded = _preloadedBytes;
-    if (preloaded != null) {
-      return preloaded.length;
-    }
-    return _raw?.contentLength ?? -1;
+    final value = header(HttpHeaders.contentLengthHeader);
+    final declared = value == null ? null : int.tryParse(value.trim());
+    return declared != null && declared >= 0
+        ? declared
+        : _body.source.contentLength ?? -1;
   }
 
-  /// Read-only HTTP headers view (backed by `raw.headers` for live
-  /// [HttpRequest] instances, or by an in-memory [HttpHeaders] adapter for
-  /// [Request.test] and overridden headers).
-  HttpHeaders get headers {
-    final override = _headersOverride;
-    final rawRequest = _raw;
-    if (override == null && rawRequest != null) {
-      return rawRequest.headers;
-    }
-    return _inMemoryHeaders ??= _TestHttpHeaders(
-      override ?? const {},
-      contentLength,
-    );
-  }
+  /// Read-only compatibility view of incoming request headers.
+  HttpHeaders get headers =>
+      _httpHeaders ??= _RequestHttpHeaders(_headers, contentLength);
 
   /// Case-insensitive multi-value view of incoming request headers.
-  Map<String, List<String>> get headersAll {
-    if (_headersOverride != null) {
-      return _headersOverride;
-    }
-    final result = CaseInsensitiveMap<List<String>>();
-    raw.headers.forEach((name, values) {
-      result[name] = List.unmodifiable(values);
-    });
-    return UnmodifiableMapView(result);
-  }
+  Map<String, List<String>> get headersAll => headerMap(_headers);
 
   /// Returns the value of header [name] (joined if multi-valued), or `null`.
   String? header(String name) {
-    final override = _headersOverride;
-    if (override != null) {
-      final values = override[name];
-      return (values == null || values.isEmpty) ? null : values.join(', ');
-    }
-    return raw.headers.value(name);
+    final values = _headers[name];
+    return values == null || values.isEmpty ? null : values.join(', ');
   }
 
   /// Single-value query parameters from [uri].
@@ -316,7 +321,11 @@ class Request {
   HttpConnectionInfo? get connectionInfo {
     if (!_connectionInfoResolved) {
       _connectionInfoResolved = true;
-      _cachedConnectionInfo = _raw?.connectionInfo;
+      final info = _relicRequest?.connectionInfo;
+      _cachedConnectionInfo =
+          info == null || identical(info, relic.ConnectionInfo.empty)
+          ? _raw?.connectionInfo
+          : _RelicConnectionInfo(info);
     }
     return _cachedConnectionInfo;
   }
@@ -450,72 +459,16 @@ class Request {
     return value;
   }
 
-  /// Reads and caches the full request body as raw bytes, enforcing
-  /// [maxBodyBytes] when non-null.
-  ///
-  /// Concurrent calls safely share the same in-flight read without
-  /// re-listening to [raw].
-  Future<Uint8List> bytes() {
-    if (_preloadedBytes != null) {
-      final limit = maxBodyBytes;
-      if (limit != null && _preloadedBytes.length > limit) {
-        return Future<Uint8List>.error(
-          PayloadTooLargeException(
-            'Request body exceeds maximum size of $limit bytes.',
-          ),
-        );
-      }
-      return Future<Uint8List>.syncValue(_preloadedBytes);
-    }
+  /// Reads and caches the full request body, enforcing [maxBodyBytes].
+  /// Concurrent calls and request copies share the same buffer.
+  /// Throws [StateError] if an unbuffered [byteStream] has already started.
+  Future<Uint8List> bytes() => _body.bytes(maxBodyBytes);
 
-    final existing = _bytesCompleter;
-    if (existing != null) {
-      return existing.future;
-    }
-
-    final completer = Completer<Uint8List>();
-    _bytesCompleter = completer;
-
-    unawaited(_readBytesInto(completer));
-    return completer.future;
-  }
-
-  Future<void> _readBytesInto(Completer<Uint8List> completer) async {
-    final rawRequest = raw;
-    try {
-      final limit = maxBodyBytes;
-      final declaredLength = rawRequest.contentLength;
-      if (limit != null && declaredLength > limit) {
-        throw PayloadTooLargeException(
-          'Request body exceeds maximum size of $limit bytes.',
-        );
-      }
-
-      final builder = BytesBuilder(copy: false);
-      var total = 0;
-      await for (final chunk in rawRequest) {
-        total += chunk.length;
-        if (limit != null && total > limit) {
-          throw PayloadTooLargeException(
-            'Request body exceeds maximum size of $limit bytes.',
-          );
-        }
-        builder.add(chunk);
-      }
-
-      completer.complete(builder.takeBytes());
-    } on Object catch (error, stackTrace) {
-      completer.completeError(error, stackTrace);
-    }
-  }
-
-  /// Streams the request body bytes.
-  ///
-  /// If [bytes] has already been read and cached, replays the cached bytes;
-  /// otherwise reads once from [raw] (enforcing [maxBodyBytes]).
-  Stream<List<int>> byteStream() async* {
-    yield await bytes();
-  }
+  /// Streams request bytes as they arrive, enforcing [maxBodyBytes].
+  /// If a buffered read has started, replays its result instead.
+  /// An unbuffered stream can be consumed only once, and subsequent buffered
+  /// reads are unavailable. Use [bytes] when the body needs to be replayable.
+  Stream<List<int>> byteStream() => _body.stream(maxBodyBytes);
 
   /// Reads and caches the request body as a UTF-8 string.
   ///
@@ -602,34 +555,104 @@ class Request {
     );
 
     return Request._(
-        _raw,
+        raw: _raw,
+        relicRequest: _relicRequest,
         params: params ?? this.params,
         remaining: remaining ?? _remaining,
         locals: _locals,
         maxBodyBytes: resolvedMaxBodyBytes,
         hasExplicitMaxBodyBytes:
             hasExplicitMaxBodyBytes || nextHasExplicitLimit,
-        uriOverride: uri ?? _uriOverride,
-        methodOverride: method ?? _methodOverride,
-        headersOverride: headers ?? _headersOverride,
-        preloadedBytes: bodyBytes ?? _preloadedBytes,
-        headersNormalized: headers == null,
+        uri: uri ?? this.uri,
+        method: method ?? this.method,
+        headers: headers == null ? _headers : relic.Headers.fromMap(headers),
+        body: bodyBytes == null
+            ? _body
+            : _RequestBody(relic.Body(bytes: bodyBytes)),
       )
-      .._bytesCompleter = bodyBytes == null ? _bytesCompleter : null
       .._cachedConnectionInfo = _cachedConnectionInfo
       .._connectionInfoResolved = _connectionInfoResolved;
   }
 }
 
-final class _TestHttpHeaders implements HttpHeaders {
-  new(Map<String, List<String>> entries, this._fallbackContentLength)
-    : _headers = CaseInsensitiveMap.from(entries);
+final class _RequestBody {
+  new(this.source);
 
-  final Map<String, List<String>> _headers;
+  final relic.Body source;
+  Future<Uint8List>? _buffer;
+  bool _streaming = false;
+
+  Future<Uint8List> bytes(int? limit) async {
+    if (_streaming) throw StateError('The request body is being streamed.');
+    if (limit != null && (source.contentLength ?? 0) > limit) {
+      throw _tooLarge(limit);
+    }
+    final data = await (_buffer ??= _readAll(limit));
+    // A copy may impose a stricter size limit after the original read began.
+    if (limit != null && data.length > limit) throw _tooLarge(limit);
+    return data;
+  }
+
+  Future<Uint8List> _readAll(int? limit) async {
+    try {
+      return await source.readAll(maxLength: limit);
+    } on relic.MaxBodySizeExceeded catch (error) {
+      throw _tooLarge(error.maxLength);
+    }
+  }
+
+  Stream<List<int>> stream(int? limit) async* {
+    if (_buffer != null || source.bytes != null) {
+      yield await bytes(limit);
+      return;
+    }
+    if (_streaming) throw StateError('The request body is being streamed.');
+    if (limit != null && (source.contentLength ?? 0) > limit) {
+      throw _tooLarge(limit);
+    }
+    _streaming = true;
+    try {
+      await for (final chunk in source.read(maxLength: limit)) {
+        yield chunk;
+      }
+    } on relic.MaxBodySizeExceeded catch (error) {
+      throw _tooLarge(error.maxLength);
+    }
+  }
+
+  static PayloadTooLargeException _tooLarge(int limit) =>
+      PayloadTooLargeException(
+        'Request body exceeds maximum size of $limit bytes.',
+      );
+}
+
+final class _RelicConnectionInfo implements HttpConnectionInfo {
+  new(this._info);
+
+  final relic.ConnectionInfo _info;
+
+  @override
+  InternetAddress get remoteAddress =>
+      InternetAddress.fromRawAddress(_info.remote.address.bytes);
+
+  @override
+  int get remotePort => _info.remote.port;
+
+  @override
+  int get localPort => _info.localPort;
+}
+
+final class _RequestHttpHeaders implements HttpHeaders {
+  new(this._headers, this._fallbackContentLength);
+
+  final relic.Headers _headers;
   final int _fallbackContentLength;
 
   @override
-  List<String>? operator [](String name) => _headers[name];
+  List<String>? operator [](String name) {
+    final values = _headers[name];
+    return values == null ? null : List.unmodifiable(values);
+  }
 
   @override
   String? value(String name) {
@@ -645,7 +668,7 @@ final class _TestHttpHeaders implements HttpHeaders {
 
   @override
   void forEach(void Function(String name, List<String> values) action) {
-    _headers.forEach(action);
+    headerMap(_headers).forEach(action);
   }
 
   @override

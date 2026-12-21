@@ -1,12 +1,12 @@
 # Sarus and Relic migration proposal
 
-**Status:** M1 feasibility spike completed on 2026-12-21. The user approved using the public `relic` package for feasibility testing. The isolated spike passed 17 tests and captured a comparative baseline. Production engine replacement is still pending. See [feasibility results](tool/relic_feasibility/README.md).
+**Status:** M2 request and response integration completed on 2026-12-21. The user approved `relic` directly and the production package now uses pinned version 2.1.1 for HTTP primitives. The existing listener and routing engine remain in use. The next milestone is M3. See [feasibility results](tool/relic_feasibility/README.md).
 
 ## 1. Decision and scope
 
 Adopt Relic as the HTTP engine behind Sarus, initially using its Dart I/O adapter. Keep Sarus responsible for framework-level APIs, project structure, configuration, developer tooling, reusable application middleware and testing ergonomics. Use public Relic APIs and delegate protocol behavior whenever practical.
 
-The existing requirement that Sarus be independent of other HTTP frameworks would need to be revised if this proposal is accepted. The CLI and lint package can continue to operate independently of the runtime engine.
+Relic is the approved HTTP engine dependency. The CLI and lint package continue to operate independently of the runtime engine.
 
 ### Examined versions
 
@@ -46,7 +46,7 @@ Use `relic: 2.1.1` as the initial spike's version candidate. Its public entrypoi
 
 Relic documents the native adapter as optional. Source: [Relic native](https://pub.dev/packages/relic_native/versions/2.1.1).
 
-Sarus currently declares 13 direct runtime dependencies. Many of these overlap with Relic's dependencies. Once the migration is implemented, `http_methods`, `http_parser`, `convert` and portions of `mime` and `collection` usage are candidates for removal if Sarus no longer imports them directly. Keep utilities such as `uuid` and `clock` where Sarus middleware uses them, and retain `path`, `meta`, `stack_trace`, `stream_channel` and `web_socket_channel` wherever framework-level code still requires their public APIs. Review each direct import after migration rather than deriving the final dependency list from transitive dependencies. Relic will add its own dependencies, including `crypto`, `vm_service`, `web_socket` and `relic_headers`, so reduction in Sarus-owned code does not imply a smaller total dependency graph.
+Before the migration Sarus declared 13 direct runtime dependencies. M2 adds `relic: 2.1.1`. Many existing utilities overlap with Relic's dependencies. As later phases complete, review `http_methods`, `http_parser`, `convert`, `mime` and `collection` for remaining direct imports. Keep utilities wherever framework-level code requires their public APIs. Relic also brings its own dependencies, including `crypto`, `vm_service`, `web_socket` and `relic_headers`.
 
 ### Public developer experience
 
@@ -106,7 +106,7 @@ References: `lib/src/routing/{router,path_trie,endpoint}.dart`, `test/path_trie_
 
 ### Request and response primitives
 
-Relic `Body` is single-read and can stream without accumulating the entire payload. Sarus currently caches buffered reads, allowing repeated or concurrent `jsonMap`, `text` and `bytes` calls; its `byteStream` awaits that same fully buffered result. Preserve cached convenience reads using one shared cache per request if still desired. Introduce actual streaming with a documented single-consumption contract. Define what happens when streaming and buffered helpers are mixed and ensure that stricter middleware limits apply to already-cached bytes. Use Relic's stream and size limits as the enforcement mechanism.
+Relic `Body` is single-read and can stream without accumulating the entire payload. Before M2, Sarus cached buffered reads and `byteStream` also awaited that full buffer. M2 preserves cached convenience reads using one shared cache across request copies, uses Relic's size limits and supports true streaming with a documented single-consumption contract. Stricter copy limits apply to cached bytes.
 
 `Request.raw`, `rawOrNull`, public construction from `HttpRequest`, `HttpHeaders` and `HttpConnectionInfo` currently couple Sarus to Dart I/O. Relic exposes portable request metadata, typed headers and connection information. Recommend moving normal application APIs to transport-neutral types and migrating the existing example's `request.headers.value(...)` call to `request.header(...)` or a supported header facade. Do not fabricate `HttpRequest` in order to preserve raw access. Advanced raw-server usage needs its own explicit migration decision.
 
@@ -146,7 +146,7 @@ Each step should be reviewable and have a verification gate. Feature work such a
 | --- | --- | --- |
 | M0. Approve target | Public `relic` package selected for the spike. Compatibility policy decisions will be finalized before the relevant production implementation. | Agreed decisions for route syntax, body ownership, raw APIs, endpoint methods, WebSockets and testing. |
 | M1. Baseline and spike — complete | Captured the existing workspace and example behavior. Resolved Relic in the independent `tool/relic_feasibility` package and tested JSON routes, middleware, body streams, static files, WebSockets, shutdown, and in-process requests. | Dependency resolution succeeded; 17 tests passed, known incompatibilities recorded, preliminary comparative benchmark captured. |
-| M2. Request and result facade | Implement thin Sarus APIs around Relic headers, bodies and results. Define size limits, body caching and streaming ownership, request context, errors and convenience constructors. | Request/response/config behavior and middleware transformations pass; intentional changes have tests and a migration note. |
+| M2. Request and result facade — complete | Sarus request and response internals use public Relic headers and bodies, with `Request.fromRelic`, `Response.fromRelic` and `Response.toRelic` for engine integration. Preserve existing public helpers and I/O compatibility during the transition. | Seven new integration tests passed; existing workspace, example and feasibility suites also passed. |
 | M3. Router and middleware | Keep the Sarus feature graph, map supported endpoint verbs and route registrations to Relic, and replace matching. Build the app pipeline and error boundaries. | Route graph, prefix and middleware ordering, 404/405/Allow, HEAD and CORS tests pass with agreed semantics. |
 | M4. HTTP server and application | Switch normal application startup to Relic with the I/O adapter; integrate resource setup/disposal, shutdown and host/TLS/server configuration. Wire in-process testing to the same engine. | Example and template boot successfully, handling requests and errors. HTTP integration and in-memory tests exercise the same app logic. Concurrent startup and graceful/forced shutdown are tested. |
 | M5. Specialized HTTP features | Migrate forms/uploads, static files, WebSockets and hijacks. Resolve any remaining feature/API differences before removing the original implementations. | Upload limits and cleanup, range and cache responses, path safety, upgrade origin/protocol policy and close behavior pass. All accepted features are supported. |
@@ -182,4 +182,12 @@ Relic's local `packages/test_utils/lib/src/conformance/` suite contains cases fo
 5. Resolve WebSocket subprotocol and upgrade-header support before declaring feature parity. Keep the existing origin security policy.
 6. Decide static handler option compatibility, favoring constrained serving roots and public Relic capabilities.
 
-The proposed architecture minimizes long-term protocol implementation ownership. The feasibility spike confirmed the main HTTP capabilities and recorded compatibility differences. The original engine is still deployed by Sarus. Subsequent phases will address the public API and integration decisions before replacing it.
+## 8. M2 implementation record
+
+- `Request` owns a shared Relic body and immutable Relic header store. Request copies share their in-flight buffered read and local context. Stricter copy limits apply to previously cached values. `byteStream()` reads incrementally when unbuffered and replays an already-buffered read. An unbuffered read owns the stream for its lifetime; subsequent reads fail with a `StateError`. Relic size-limit errors become Sarus `PayloadTooLargeException` responses.
+- `Response` uses Relic bodies and headers internally, retaining existing response factories, header merge/removal, cookies, buffered readers and const constructor compatibility. Conversion to Relic reuses streaming bodies and creates a fresh body view over buffered bytes on each send. HEAD copies preserve known or unknown representation length.
+- The direct `dart:io` listener still constructs Sarus requests and writes responses. Raw I/O access, compatibility header and connection views, `Request.test`, current form parsing, existing router, and WebSocket/hijack upgrade actions stay available for the remaining phases. Native Relic requests have no `HttpRequest` to expose. The ordinary-response `toRelic()` conversion deliberately refuses connection upgrades until their result model is migrated.
+- The example authentication middleware uses `request.header('authorization')`. The new integration suite checks live streaming on both serving paths, shared buffers and limits, Relic error translation, reusable buffered responses, cookies, streamed result sharing, headers, and HEAD metadata.
+- Verification on Dart 3.14.3: `make check` passed (71 core, 20 CLI, 1 lint tests), example checks passed (4 tests), and the isolated feasibility suite passed (17 tests). The latter remains available for evaluating the later router and server phases.
+
+The M3 work will define endpoint verb registration and route compatibility, then map the existing feature graph to the Relic router and integrate its application middleware and error pipeline. Network lifecycle and specialized HTTP migrations remain M4 and M5 respectively.

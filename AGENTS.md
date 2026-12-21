@@ -6,7 +6,7 @@ Guidance for AI coding assistants working in the `sarus` repository.
 
 `sarus` is a Dart Pub Workspace managed with Melos (`melos: ^8.10.2` configured in `pubspec.yaml`, no separate `melos.yaml`), targeting Dart SDK `^3.14.3`:
 
-- **`sarus`** (root `.`): Lightweight raw HTTP backend library built directly on `dart:io`'s `HttpServer` (`SarusServer`, `SarusApplication`, `Sarus`).
+- **`sarus`** (root `.`): Lightweight HTTP backend library migrating to Relic, with Relic-backed request/response primitives and the existing `dart:io` server (`SarusServer`, `SarusApplication`, `Sarus`). See `RELIC_MIGRATION_PLAN.md`.
 - **`sarus_cli`** (`packages/sarus_cli/`): Companion CLI package that exposes only the `sarus` executable (`executables: sarus: sarus` mapped to `packages/sarus_cli/bin/sarus.dart`).
 - **`sarus_lint`** (`packages/sarus_lint/`): Custom lint and analyzer ruleset extending Dart's `lints` package for Sarus templates and user apps (`package:sarus_lint/analysis_options.yaml`).
 
@@ -43,7 +43,7 @@ Prefer the `Makefile` shortcuts or Melos directly:
 
 ## Conventions & Guardrails
 
-- **Separation of concerns & dependencies:** Keep `sarus` independent of competing HTTP frameworks (`shelf`, `relic`) and free of file watchers or CLI dependencies (which belong in `sarus_cli`). Prefer mature official `dart-lang` utility packages (e.g., `mime`, `http_parser`, `path`, `http_methods`, `async`, `clock`, `collection`, `convert`, `meta`, `stack_trace`, `stream_channel`, `web_socket_channel`, `uuid`, `watcher`) over hand-rolling low-level utilities; ask before adding new dependencies.
+- **Separation of concerns & dependencies:** Use the approved public `relic` package for the ongoing HTTP engine migration. Keep framework-facing Sarus APIs simple and delegate HTTP primitives through public Relic APIs. Keep other HTTP frameworks, file watchers and CLI dependencies outside the core package. Prefer mature utility packages over hand-rolling low-level utilities; ask before adding other new dependencies.
 - **CLI naming:** Keep the package named `sarus_cli` and expose the executable only as `sarus` (`packages/sarus_cli/bin/sarus.dart`). Do not add a `sarus` executable to the root `sarus` package.
 - **Linting & formatting:** Core packages (`sarus`, `sarus_cli`) use `package:very_good_analysis/analysis_options.yaml`, while `sarus_lint` (`package:sarus_lint/analysis_options.yaml`) is for templates and user apps (like `example/`). All packages run `dart analyze --fatal-infos`:
   - Add dartdoc (`///`) to all public APIs.
@@ -68,3 +68,4 @@ Shared across coding agents (Antigravity, Codex, Cursor, Claude Code, Copilot, e
 - [dart-lang/shelf](https://github.com/dart-lang/shelf) — Official Dart HTTP middleware/server reference for low-level `dart:io` patterns and design inspiration (keep `sarus` independent unless explicitly decided otherwise).
 - [dart-frog-dev/dart_frog](https://github.com/dart-frog-dev/dart_frog) — Minimalistic Dart backend framework reference for `Request`/`Response`/middleware ergonomics.
 - [serverpod/serverpod](https://github.com/serverpod/serverpod) — Dart backend architecture reference for subsystem packaging (`config/`, `core/`, `http/`, `routing/`).
+- [serverpod/relic](https://github.com/serverpod/relic) — Approved HTTP engine dependency and reference for the ongoing migration.

@@ -1,6 +1,6 @@
 # Sarus
 
-A minimal raw HTTP backend framework built directly on `dart:io`'s `HttpServer`, managed as a Dart Pub Workspace with Melos.
+A lightweight, class-based HTTP backend framework with Relic-backed request and response primitives and a Dart I/O server, managed as a Dart Pub Workspace with Melos.
 
 ## Packages
 
@@ -51,13 +51,15 @@ Built-in capabilities:
 - Class-based composable `SarusRouter` sub-router graph backed by a `PathTrie` (`literal > :param > * > **/*name`) with cycle, duplicate, and collision checks
 - `SarusController` (grouped routes) and optional verb-per-method `SarusEndpoint` (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`, automatic `HEAD` fallback and `405` with `Allow`)
 - Reusable `SarusMiddleware` (`App → Router → Controller → Endpoint/Route`) with built-in `LoggingMiddleware`, `CorsMiddleware`, `RequestIdMiddleware` (UUID v4), `SecurityHeadersMiddleware`, `BodyLimitMiddleware`, and `TimeoutMiddleware`
-- Rich `Request` / `Response` primitives (cached size-limited body decoding, `FormData` & multipart uploads via `mime`/`http_parser`, cookies, Bearer/Basic auth helpers, redirects, streaming, and typed `HttpException` JSON responses)
+- Relic-backed `Request` / `Response` primitives (cached size-limited body decoding, true request streaming, `FormData` & multipart uploads via `mime`/`http_parser`, cookies, Bearer/Basic auth helpers, redirects, and typed `HttpException` JSON responses)
 - `SarusConfig`, spec-compliant `CorsConfig` (`OPTIONS` preflight, `Vary: Origin`, credentials), and allowlisted flavor-aware `.env` loading via `SarusEnv`
 - Safe static file serving via `createStaticHandler` (traversal & symlink-escape checks, MIME + magic-byte sniffing, `ETag`/`If-None-Match`, `If-Modified-Since`, `Cache-Control`, `HEAD`, `defaultDocument`, `spaFallback`)
 - Real-time support via `webSocketHandler` (`WebSocketChannel`, origin CSRF checks, subprotocol negotiation, `pingInterval`) and `Response.hijack` (`StreamChannel`), tracked for graceful shutdown (`1001 Going Away` + `grace` timeout)
 - Fast in-memory testing via `Request.test`, `SarusApplication.handle`, and `SarusTestClient`
 - Production server options: TLS (`SecurityContext`), `shared` binding, `backlog`, `idleTimeout`, `autoCompress`, `poweredByHeader`, guarded-zone error isolation, `PORT` validation, and graceful `SIGINT`/`SIGTERM` shutdown
 - Companion `sarus` CLI (`create`, `module`, `env`, `dev` watcher/restart, and Docker `build` bundles)
+
+Request JSON, text and byte readers share one cached body, including across middleware request copies. Use `request.byteStream()` for incremental, single-use consumption of large bodies. Once unbuffered streaming begins, buffered reads and further streams are unavailable. If a buffered read has already started, `byteStream()` replays that buffer.
 
 ## Development
 
