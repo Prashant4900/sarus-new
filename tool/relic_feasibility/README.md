@@ -1,6 +1,6 @@
 # Relic migration feasibility results
 
-**Result — feasible for the main HTTP engine, with explicit compatibility decisions remaining.** The independent package imports `package:relic/relic.dart` at version 2.1.1 and the local Sarus package for comparison. The existing Sarus runtime and dependency manifest remain unchanged.
+**Original M1 result — feasible for the main HTTP engine.** The independent package imports `package:relic/relic.dart` at version 2.1.1 and the local Sarus package for comparison. The existing Sarus runtime and dependency manifest remain unchanged.
 
 The findings and measurements below record the original M1 baseline. Following the native M2 redesign, the bridge test now exercises the actual Sarus handler directly and the benchmark compares current Sarus against bare Relic. The original implementation and historical comparison are available in Git history.
 
@@ -67,3 +67,18 @@ These measurements establish a preliminary baseline for one small workload. Thro
 Proceed with M2 once the public request/result contract is defined. Design a thin Relic-backed request cache and response facade, with a distinct true-streaming path. Establish transport-neutral headers and connection metadata. Agree on how to handle route matching changes, explicit endpoint methods, advanced raw I/O usage, WebSocket subprotocol negotiation and upgrade headers as their respective migration phases approach.
 
 Full architecture and remaining migration phases are in [RELIC_MIGRATION_PLAN.md](../../RELIC_MIGRATION_PLAN.md).
+
+## Final M7 benchmark (2026-12-22)
+
+Same workload, Dart 3.14.3 JIT on macOS. Both engines use Relic 2.1.1, with request logging disabled for Sarus. Five alternating rounds of 5,000 validated requests per engine, concurrency eight, after 3,000 warmup requests per engine.
+
+| Round | Sarus req/s | Bare Relic req/s | Sarus p95 (µs) | Relic p95 (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 17,415 | 19,860 | 602 | 486 |
+| 2 | 21,428 | 21,085 | 435 | 457 |
+| 3 | 21,435 | 21,861 | 442 | 424 |
+| 4 | 21,391 | 21,637 | 439 | 437 |
+| 5 | 21,130 | 21,780 | 446 | 443 |
+| Median | **21,391** | **21,637** | **442** | **443** |
+
+Sarus median throughput was approximately 1.1% lower than bare Relic, with nearly equal median round p95 latency. These are local measurements of one small JSON route. Production workloads and Linux container performance require their own measurements.

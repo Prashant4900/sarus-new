@@ -24,12 +24,8 @@ FROM dart:stable AS build
 
 WORKDIR /app
 
-# Resolve dependencies first for better layer caching.
-COPY pubspec.* ./
-RUN dart pub get
-
 COPY . .
-RUN mkdir -p /app/assets && dart pub get --offline && \\
+RUN mkdir -p /app/assets && dart pub get && \\
     dart compile exe -DSARUS_PRODUCTION=true $target -o /app/server
 
 FROM debian:bookworm-slim

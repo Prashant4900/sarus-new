@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:sarus_cli/src/env_generator.dart';
 import 'package:sarus_cli/src/templates/docker_template.dart';
+import 'package:sarus_cli/src/templates/project_template.dart';
 import 'package:yaml/yaml.dart';
 
 /// Summary returned after a successful [BuildRunner.run].
@@ -68,6 +70,7 @@ class BuildRunner {
     '.idea',
     '.vscode',
     '.postman',
+    '.sarus_packages',
     'build',
     'test',
   };
@@ -108,6 +111,7 @@ class BuildRunner {
 
     _stdout.writeln('[sarus] Preparing Docker bundle in $output/...');
     final stagedFiles = await _copyProjectSources();
+    await _stagePathDependencies(stagedFiles);
     await EnvGenerator.prepareProductionBuild(outputDirPath);
 
     await File(_resolvePath(p.join(output, 'Dockerfile'))).writeAsString(
@@ -203,6 +207,106 @@ class BuildRunner {
 
     copied.sort();
     return copied;
+  }
+
+  /// Makes local library dependencies portable inside the Docker context.
+  Future<void> _stagePathDependencies(List<String> copied) async {
+    final sources = <String, String>{};
+    final outputRoot = p.absolute(_resolvePath(output));
+
+    Future<void> stage(
+      String source,
+      String destination, {
+      required bool root,
+    }) async {
+      final file = File(p.join(source, 'pubspec.yaml'));
+      if (!file.existsSync()) {
+        throw BuildException('Local dependency has no pubspec.yaml: $source');
+      }
+      final manifest = jsonDecode(
+        jsonEncode(loadYaml(file.readAsStringSync())),
+      ) as Map<String, dynamic>;
+      var changed = manifest.remove('resolution') != null;
+      changed = manifest.remove('workspace') != null || changed;
+      if (!root) {
+        manifest
+          ..remove('dev_dependencies')
+          ..remove('dependency_overrides');
+        changed = true;
+      }
+      for (final section in [
+        'dependencies',
+        'dev_dependencies',
+        'dependency_overrides',
+      ]) {
+        final entries = manifest[section];
+        if (entries is! Map<String, dynamic>) continue;
+        for (final entry in entries.entries.toList()) {
+          final value = entry.value;
+          if (value is! Map<String, dynamic> || value['path'] is! String) {
+            continue;
+          }
+          final name = entry.key;
+          if (!isValidPackageName(name)) {
+            throw BuildException('Invalid local package name: $name');
+          }
+          final directory = Directory(p.join(source, value['path'] as String));
+          if (!directory.existsSync()) {
+            throw BuildException(
+              'Local package "$name" does not exist: ${directory.path}',
+            );
+          }
+          final resolved = directory.resolveSymbolicLinksSync();
+          final previous = sources[name];
+          if (previous != null && previous != resolved) {
+            throw BuildException(
+              'Conflicting local paths for package "$name".',
+            );
+          }
+          final relative = p.join('.sarus_packages', name);
+          final target = p.join(outputRoot, relative);
+          if (previous == null) {
+            sources[name] = resolved;
+            await Directory(target).create(recursive: true);
+            for (final folder in ['lib', 'bin', 'hook', 'src', 'assets']) {
+              final files = Directory(p.join(resolved, folder));
+              if (files.existsSync()) {
+                await _copyDirectory(
+                  source: files,
+                  outputCanonical: outputRoot,
+                  relativeDir: p.posix.join('.sarus_packages', name, folder),
+                  copied: copied,
+                );
+              }
+            }
+            for (final filename in ['LICENSE', 'LICENSE.md', 'LICENSE.txt']) {
+              final license = File(p.join(resolved, filename));
+              if (license.existsSync()) {
+                await license.copy(p.join(target, filename));
+                copied.add(p.posix.join('.sarus_packages', name, filename));
+              }
+            }
+            await stage(resolved, target, root: false);
+            copied.add(p.posix.join('.sarus_packages', name, 'pubspec.yaml'));
+          }
+          entries[name] = {
+            'path': p
+                .relative(target, from: destination)
+                .split(p.separator)
+                .join('/'),
+          };
+          changed = true;
+        }
+      }
+      if (changed) {
+        await File(p.join(destination, 'pubspec.yaml')).writeAsString(
+          '${const JsonEncoder.withIndent('  ').convert(manifest)}\n',
+        );
+      }
+    }
+
+    await stage(p.absolute(workingDirectory), outputRoot, root: true);
+    copied.sort();
   }
 
   Future<void> _copyDirectory({

@@ -1,6 +1,6 @@
 # TODO
 
-See [PHASES.md](PHASES.md) for the full core framework roadmap (Phases 3–7).
+See the [Relic integration plan](RELIC_MIGRATION_PLAN.md) for the completed migration and deployment verification status.
 
 ## Phase 2 — CLI & Developer Tooling
 
@@ -12,7 +12,12 @@ See [PHASES.md](PHASES.md) for the full core framework roadmap (Phases 3–7).
 ## Pending Before Release
 
 - [ ] **Template hosted dependencies (`sarus create`)**: Switch `packages/sarus_cli/lib/src/templates/project_template.dart` from the temporary `git:` dependency (`https://github.com/Prashant4900/sarus-new.git`) back to hosted `pub.dev` versions (or add an opt-in `--local` flag for workspace dev).
-- [ ] **Path dependencies in Docker builds (`sarus build`)**: Vendor or rewrite local `path:` dependencies inside `build/` so source-based Docker builds also work when a project uses local `path:` dependencies.
+- [x] **Path dependencies in Docker builds (`sarus build`)**: Vendor or rewrite local `path:` dependencies inside `build/` so source-based Docker builds also work when a project uses local `path:` dependencies.
+- [ ] **Docker verification**: Build and run the example image on a Docker-enabled host, verify health, assets, and graceful shutdown. Local staged dependency resolution and AOT smoke tests have passed.
+- [ ] **Package publication**: Confirm package metadata, licensing and hosted versions before publishing.
+
+## Optional follow-ups
+
 - [ ] **Precompiled binary builds (`sarus build --precompiled`)**: Re-introduce optional local Linux binary compilation once core/deployment behavior is stable.
 - [ ] **Auto `dart pub get` in `sarus create`**: Optionally run `dart pub get` (via `--[no-]pub`) right after scaffolding a new project.
 - [ ] **Global `--verbose` (`-v`) logging in `sarus_cli`**: Wire `-v`/`--verbose` across `create`, `module`, `env`, `dev`, and `build` (currently only used by `--version --verbose`).

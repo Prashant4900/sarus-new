@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:sarus_cli/sarus_cli.dart';
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
 Future<void> _createSampleProject(
   Directory dir, {
@@ -184,6 +185,55 @@ env:
   });
 
   group('BuildRunner', () {
+    test('stages nested local dependencies with portable manifests', () async {
+      final temp = await Directory.systemTemp.createTemp('sarus_paths_');
+      addTearDown(() => temp.delete(recursive: true));
+      final app = await Directory('${temp.path}/app').create();
+      await _createSampleProject(app);
+      await File('${app.path}/pubspec.yaml').writeAsString('''
+name: sample_api
+environment:
+  sdk: ^3.14.3
+dependencies:
+  local_api:
+    path: ../local_api
+''');
+      for (final name in ['local_api', 'local_data']) {
+        final dir = await Directory('${temp.path}/$name/lib')
+            .create(recursive: true);
+        await File('${dir.path}/$name.dart').writeAsString('library;');
+        await File('${dir.parent.path}/.env').writeAsString('SECRET=hidden');
+        await File('${dir.parent.path}/pubspec.yaml').writeAsString('''
+name: $name
+environment:
+  sdk: ^3.14.3
+resolution: workspace
+${name == 'local_api' ? 'dependencies:\n  local_data:\n    path: ../local_data' : ''}
+''');
+      }
+      final result = await BuildRunner(
+        workingDirectory: app.path,
+        stdoutSink: StringBuffer(),
+      ).run();
+      final build = '${app.path}/build';
+      final api = '$build/.sarus_packages/local_api';
+      final rootManifest =
+          loadYaml(File('$build/pubspec.yaml').readAsStringSync()) as YamlMap;
+      final apiManifest = File('$api/pubspec.yaml').readAsStringSync();
+      expect(rootManifest.toString(), contains('.sarus_packages/local_api'));
+      expect(apiManifest, contains('../local_data'));
+      expect(apiManifest, isNot(contains('resolution')));
+      expect(File('$api/.env').existsSync(), isFalse);
+      expect(
+        result.copiedFiles,
+        contains('.sarus_packages/local_data/lib/local_data.dart'),
+      );
+      expect(
+        File('${app.path}/pubspec.yaml').readAsStringSync(),
+        contains('../local_api'),
+      );
+    });
+
     test('copies sources to build/ and emits Docker files cleanly', () async {
       final tempDir = await Directory.systemTemp.createTemp('sarus_src_');
       addTearDown(() => tempDir.delete(recursive: true));
