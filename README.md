@@ -82,6 +82,12 @@ handling to Relic's typed headers. `HttpException` accepts native `Headers`,
 and method and retry exceptions use native `Allow` and `RetryAfterHeader`
 types. The example's auth middleware uses Relic's typed bearer parser.
 
+Framework-defined exceptions share the public `SarusException` base and its
+`message` accessor. HTTP exceptions retain their response status, headers and
+optional details. `SarusEnvException` exposes the aggregated validation errors
+through `errors`. Unexpected request errors are handled through
+`SarusApplication.onError`, and startup validation failures propagate to the caller.
+
 ### Application lifecycle
 
 Override `setup()` to initialize services and `dispose()` to release them.

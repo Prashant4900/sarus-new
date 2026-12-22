@@ -87,6 +87,7 @@ class DevRunner {
   StreamSubscription<String>? _stderrSub;
   Timer? _debounceTimer;
   DateTime? _suppressGeneratedUntil;
+  Set<String> _envFiles = {};
 
   bool _isRunning = false;
   bool _isStopping = false;
@@ -163,7 +164,8 @@ class DevRunner {
       return;
     }
 
-    if (!shouldTriggerRestart(event.path)) {
+    if (!shouldTriggerRestart(event.path) &&
+        !_envFiles.contains(p.normalize(p.absolute(event.path)))) {
       return;
     }
 
@@ -216,6 +218,11 @@ class DevRunner {
   Future<void> _syncEnv() async {
     try {
       final result = await EnvGenerator.generateIfConfigured(workingDirectory);
+      _envFiles = result.envFiles
+          .map(
+            (file) => p.normalize(p.absolute(p.join(workingDirectory, file))),
+          )
+          .toSet();
       if (result.changedFiles.isNotEmpty) {
         _suppressGeneratedUntil = DateTime.now().add(
           const Duration(milliseconds: 500),

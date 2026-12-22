@@ -33,15 +33,17 @@ void main() {
       expect(env.toString(), isNot(contains('should-not-leak')));
     });
 
-    test('loads flavor .env file and gives OS env higher precedence', () async {
-      final tempDir = await Directory.systemTemp.createTemp('sarus_env_');
-      addTearDown(() async {
-        if (tempDir.existsSync()) {
-          await tempDir.delete(recursive: true);
-        }
-      });
+    test(
+      'loads a custom environment file and gives OS env higher precedence',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('sarus_env_');
+        addTearDown(() async {
+          if (tempDir.existsSync()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
 
-      await File('${tempDir.path}/.env.staging').writeAsString('''
+        await File('${tempDir.path}/custom.staging').writeAsString('''
 # Staging config
 HOST=10.0.0.1
 PORT=9000 # overridden by OS env below
@@ -50,35 +52,38 @@ CORS_ORIGINS=https://staging.example.com, https://admin.staging.example.com
 export API_KEY="staging-secret"
 ''');
 
-      final env = SarusEnv.load(
-        [appEnv, host, port, debug, origins, apiKey, optionalKey],
-        baseDirectory: tempDir.path,
-        environment: {'APP_ENV': 'staging', 'PORT': '9090'},
-      );
+        final env = SarusEnv.load(
+          [appEnv, host, port, debug, origins, apiKey, optionalKey],
+          baseDirectory: tempDir.path,
+          filePath: 'custom.staging',
+          environment: {'APP_ENV': 'staging', 'PORT': '9090'},
+        );
 
-      expect(env.flavor, 'staging');
-      expect(env.get(host), '10.0.0.1');
-      expect(env.get(port), 9090);
-      expect(env.get(debug), isTrue);
-      expect(env.get(origins), [
-        'https://staging.example.com',
-        'https://admin.staging.example.com',
-      ]);
-      expect(env.get(apiKey), 'staging-secret');
-      expect(env.optional(optionalKey), isNull);
-    });
+        expect(env.get(host), '10.0.0.1');
+        expect(env.get(port), 9090);
+        expect(env.get(debug), isTrue);
+        expect(env.get(origins), [
+          'https://staging.example.com',
+          'https://admin.staging.example.com',
+        ]);
+        expect(env.get(apiKey), 'staging-secret');
+        expect(env.optional(optionalKey), isNull);
+      },
+    );
 
-    test('works when flavor .env file is missing using defaults/OS env', () {
-      final env = SarusEnv.load(
-        [appEnv, port],
-        flavor: 'production',
-        environment: {'PORT': '4000'},
-      );
+    test(
+      'works when the environment file is missing using defaults/OS env',
+      () {
+        final env = SarusEnv.load(
+          [appEnv, port],
+          filePath: 'missing.env',
+          environment: {'PORT': '4000'},
+        );
 
-      expect(env.flavor, 'production');
-      expect(env.get(port), 4000);
-      expect(env.get(appEnv), 'development');
-    });
+        expect(env.get(port), 4000);
+        expect(env.get(appEnv), 'development');
+      },
+    );
 
     test('treats empty placeholder env values as unset', () async {
       final tempDir = await Directory.systemTemp.createTemp('sarus_empty_env_');
@@ -90,7 +95,7 @@ export API_KEY="staging-secret"
       final fromDotEnv = SarusEnv.load(
         [appEnv, port, optionalPort, apiKey],
         baseDirectory: tempDir.path,
-        flavor: 'production',
+        filePath: '.env.prod',
         environment: {'PORT': '', 'OPTIONAL_PORT': '', 'API_KEY': ''},
       );
 
@@ -110,27 +115,28 @@ export API_KEY="staging-secret"
       );
     });
 
-    test(
-      'production mode defaults to production and ignores .env files',
-      () async {
-        final tempDir = await Directory.systemTemp.createTemp(
-          'sarus_prod_env_',
-        );
-        addTearDown(() => tempDir.delete(recursive: true));
-        await File('${tempDir.path}/.env.prod').writeAsString('PORT=9999\n');
+    test('defaults to .env and supports skipping file loading', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'sarus_env_default_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      await File('${tempDir.path}/.env').writeAsString('PORT=9999\n');
 
-        final env = SarusEnv.load(
-          [appEnv, port],
-          baseDirectory: tempDir.path,
-          environment: const {},
-          isProduction: true,
-        );
+      final env = SarusEnv.load(
+        [port],
+        baseDirectory: tempDir.path,
+        environment: {},
+      );
+      expect(env.get(port), 9999);
 
-        expect(env.flavor, 'production');
-        expect(env.get(appEnv), 'production');
-        expect(env.get(port), 8080);
-      },
-    );
+      final skipped = SarusEnv.load(
+        [port],
+        filePath: null,
+        baseDirectory: tempDir.path,
+        environment: {},
+      );
+      expect(skipped.get(port), 8080);
+    });
 
     test('aggregates missing/invalid errors and redacts secret values', () {
       const secretPort = EnvInt('SECRET_PORT', isSecret: true);
@@ -145,15 +151,23 @@ export API_KEY="staging-secret"
           },
         ),
         throwsA(
-          isA<SarusEnvException>().having(
-            (e) => e.toString(),
-            'toString',
-            allOf(
-              contains('Invalid integer for env "PORT": "not-an-int".'),
-              contains('Invalid boolean for env "DEBUG": "maybe".'),
+          allOf(
+            isA<SarusException>(),
+            isA<SarusEnvException>().having(
+              (e) => e.message,
+              'message',
               contains('Missing required env "API_KEY".'),
-              contains('Invalid integer for secret env "SECRET_PORT".'),
-              isNot(contains('super-secret-value')),
+            ),
+            isA<SarusEnvException>().having(
+              (e) => e.toString(),
+              'toString',
+              allOf(
+                contains('Invalid integer for env "PORT": "not-an-int".'),
+                contains('Invalid boolean for env "DEBUG": "maybe".'),
+                contains('Missing required env "API_KEY".'),
+                contains('Invalid integer for secret env "SECRET_PORT".'),
+                isNot(contains('super-secret-value')),
+              ),
             ),
           ),
         ),

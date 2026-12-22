@@ -1,10 +1,11 @@
 import 'dart:io' show HttpStatus;
 
 import 'package:relic/relic.dart' hide Response;
+import 'package:sarus/src/exceptions/sarus_exception.dart';
 import 'package:sarus/src/http/response.dart';
 
 /// Base exception for HTTP error responses handled automatically by Sarus.
-class HttpException implements Exception {
+class HttpException extends SarusException {
   /// Creates an [HttpException] with [statusCode], [message], optional
   /// [details], and optional response [headers].
   const new(this.statusCode, this.message, {this.details, this.headers});
@@ -12,7 +13,7 @@ class HttpException implements Exception {
   /// HTTP status code returned to the client.
   final int statusCode;
 
-  /// Human-readable error message.
+  @override
   final String message;
 
   /// Optional extra error details included in JSON responses.

@@ -1,17 +1,6 @@
 import 'dart:io';
 
-/// Exception thrown when [SarusEnv.load] fails validation or parsing.
-class SarusEnvException implements Exception {
-  /// Creates a [SarusEnvException] with one or more validation [errors].
-  const new(this.errors);
-
-  /// Human-readable validation and parsing error messages.
-  final List<String> errors;
-
-  @override
-  String toString() =>
-      'SarusEnvException:\n${errors.map((e) => '  - $e').join('\n')}';
-}
+import 'package:sarus/src/exceptions/sarus_env_exception.dart';
 
 /// Base definition for an allowlisted environment variable.
 sealed class EnvField<T extends Object> {
@@ -116,54 +105,31 @@ final class EnvList extends EnvField<List<String>> {
   }
 }
 
-/// Allowlisted, type-safe, flavor-aware environment container.
+/// Allowlisted, type-safe environment container.
 ///
 /// Only variables explicitly declared in `fields` are read from
-/// `Platform.environment` and the optional flavor `.env` file. Any extra
+/// `Platform.environment` and the optional environment file. Any extra
 /// system environment variables are ignored and inaccessible.
 class SarusEnv {
-  new _({
-    required this.flavor,
-    required this._declaredNames,
-    required this._values,
-  });
+  new _({required this._declaredNames, required this._values});
 
-  /// Loads and validates [fields] for the active [flavor].
+  /// Loads and validates [fields] using the optional [filePath].
   ///
-  /// Resolution precedence:
-  /// 1. [environment] (defaults to [Platform.environment]) overrides `.env`.
-  /// 2. Optional `.env` file mapped by [flavors] for the active flavor.
-  /// 3. Each field's `defaultValue`.
-  ///
-  /// Missing `.env` files are ignored. Throws [SarusEnvException] if any
-  /// required fields are missing or fail parsing.
+  /// OS environment (or [environment]) takes precedence over file values,
+  /// then field defaults. Relative paths resolve against [baseDirectory].
+  /// Pass null to skip file loading. Missing files are ignored.
   factory load(
     List<EnvField<Object>> fields, {
-    String? flavor,
-    String defaultFlavor = 'development',
-    String flavorKey = 'APP_ENV',
-    Map<String, String> flavors = defaultFlavors,
+    String? filePath = '.env',
     Map<String, String>? environment,
     String? baseDirectory,
-    bool? isProduction,
   }) {
     final envMap = environment ?? Platform.environment;
-    final production =
-        isProduction ?? const bool.fromEnvironment('SARUS_PRODUCTION');
-    final effectiveDefaultFlavor = production ? 'production' : defaultFlavor;
-    final effectiveFlavors = production ? const <String, String>{} : flavors;
-    final resolvedFlavor =
-        flavor ??
-        _nonEmpty(envMap[flavorKey]) ??
-        _nonEmpty(envMap['SARUS_ENV']) ??
-        effectiveDefaultFlavor;
-
     final dotEnvMap = <String, String>{};
-    final flavorFile = effectiveFlavors[resolvedFlavor];
-    if (flavorFile != null && flavorFile.isNotEmpty) {
+    if (filePath != null && filePath.isNotEmpty) {
       final root = baseDirectory ?? Directory.current.path;
       final file = File.fromUri(
-        Directory(root).absolute.uri.resolveUri(Uri.file(flavorFile)),
+        Directory(root).absolute.uri.resolveUri(Uri.file(filePath)),
       );
       if (file.existsSync()) {
         dotEnvMap.addAll(parseDotEnv(file.readAsStringSync()));
@@ -184,9 +150,7 @@ class SarusEnv {
           _nonEmpty(envMap[field.name]) ?? _nonEmpty(dotEnvMap[field.name]);
       if (raw == null) {
         final fallback = field.defaultValue;
-        if (production && field.name == flavorKey) {
-          values[field.name] = resolvedFlavor;
-        } else if (fallback != null) {
+        if (fallback != null) {
           values[field.name] = fallback;
         } else if (field.isRequired) {
           errors.add('Missing required env "${field.name}".');
@@ -206,38 +170,17 @@ class SarusEnv {
     }
 
     return SarusEnv._(
-      flavor: resolvedFlavor,
       declaredNames: Set.unmodifiable(declaredNames),
       values: Map.unmodifiable(values),
     );
   }
 
   /// Creates a [SarusEnv] directly from an in-memory map (useful in tests).
-  factory fromMap(
-    List<EnvField<Object>> fields,
-    Map<String, String> values, {
-    String flavor = 'test',
-  }) {
-    return SarusEnv.load(
-      fields,
-      flavor: flavor,
-      flavors: const {},
-      environment: values,
-    );
-  }
-
-  /// Default mapping of flavor names to optional `.env` file paths.
-  static const Map<String, String> defaultFlavors = {
-    'development': '.env',
-    'staging': '.env.staging',
-    'production': '.env.prod',
-  };
+  factory fromMap(List<EnvField<Object>> fields, Map<String, String> values) =>
+      SarusEnv.load(fields, filePath: null, environment: values);
 
   static String? _nonEmpty(String? value) =>
       (value == null || value.isEmpty) ? null : value;
-
-  /// Active environment flavor name (for example, `'development'`).
-  final String flavor;
 
   final Set<String> _declaredNames;
   final Map<String, Object> _values;
@@ -269,8 +212,7 @@ class SarusEnv {
   }
 
   @override
-  String toString() =>
-      'SarusEnv(flavor: $flavor, fields: ${_declaredNames.length})';
+  String toString() => 'SarusEnv(fields: ${_declaredNames.length})';
 }
 
 /// Parses `.env` file [content] into a key-value map.

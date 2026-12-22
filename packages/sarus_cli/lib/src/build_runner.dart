@@ -110,7 +110,7 @@ class BuildRunner {
     final outputDirPath = _resolvePath(output);
 
     _stdout.writeln('[sarus] Preparing Docker bundle in $output/...');
-    final stagedFiles = await _copyProjectSources();
+    final stagedFiles = await _copyProjectSources(envResult.envFiles);
     await _stagePathDependencies(stagedFiles);
     await EnvGenerator.prepareProductionBuild(outputDirPath);
 
@@ -193,7 +193,7 @@ class BuildRunner {
     await outputDir.create(recursive: true);
   }
 
-  Future<List<String>> _copyProjectSources() async {
+  Future<List<String>> _copyProjectSources(List<String> envFiles) async {
     final projectDir = Directory(workingDirectory);
     final outputCanonical = p.normalize(p.absolute(_resolvePath(output)));
     final copied = <String>[];
@@ -203,6 +203,11 @@ class BuildRunner {
       outputCanonical: outputCanonical,
       relativeDir: '',
       copied: copied,
+      excludedPaths: envFiles
+          .map(
+            (file) => p.normalize(p.absolute(p.join(workingDirectory, file))),
+          )
+          .toSet(),
     );
 
     copied.sort();
@@ -223,9 +228,11 @@ class BuildRunner {
       if (!file.existsSync()) {
         throw BuildException('Local dependency has no pubspec.yaml: $source');
       }
-      final manifest = jsonDecode(
-        jsonEncode(loadYaml(file.readAsStringSync())),
-      ) as Map<String, dynamic>;
+      final parsed = loadYaml(file.readAsStringSync());
+      if (parsed is! YamlMap) {
+        throw BuildException('Invalid pubspec.yaml: $source');
+      }
+      final manifest = Map<Object?, Object?>.of(parsed);
       var changed = manifest.remove('resolution') != null;
       changed = manifest.remove('workspace') != null || changed;
       if (!root) {
@@ -239,15 +246,16 @@ class BuildRunner {
         'dev_dependencies',
         'dependency_overrides',
       ]) {
-        final entries = manifest[section];
-        if (entries is! Map<String, dynamic>) continue;
-        for (final entry in entries.entries.toList()) {
+        final dependencies = manifest[section];
+        if (dependencies is! YamlMap) continue;
+        final entries = Map<Object?, Object?>.of(dependencies);
+        for (final entry in dependencies.entries) {
           final value = entry.value;
-          if (value is! Map<String, dynamic> || value['path'] is! String) {
+          if (value is! YamlMap || value['path'] is! String) {
             continue;
           }
           final name = entry.key;
-          if (!isValidPackageName(name)) {
+          if (name is! String || !isValidPackageName(name)) {
             throw BuildException('Invalid local package name: $name');
           }
           final directory = Directory(p.join(source, value['path'] as String));
@@ -297,6 +305,7 @@ class BuildRunner {
           };
           changed = true;
         }
+        manifest[section] = entries;
       }
       if (changed) {
         await File(p.join(destination, 'pubspec.yaml')).writeAsString(
@@ -314,11 +323,13 @@ class BuildRunner {
     required String outputCanonical,
     required String relativeDir,
     required List<String> copied,
+    Set<String> excludedPaths = const {},
   }) async {
     final entities = source.listSync(followLinks: false);
     for (final entity in entities) {
       final canonical = p.normalize(p.absolute(entity.path));
-      if (p.equals(canonical, outputCanonical)) {
+      if (p.equals(canonical, outputCanonical) ||
+          excludedPaths.contains(canonical)) {
         continue;
       }
 
@@ -338,6 +349,7 @@ class BuildRunner {
           outputCanonical: outputCanonical,
           relativeDir: relativePath,
           copied: copied,
+          excludedPaths: excludedPaths,
         );
       } else if (entity is File) {
         if (_isIgnoredFile(name)) {

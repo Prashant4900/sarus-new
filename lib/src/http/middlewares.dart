@@ -6,7 +6,7 @@ import 'dart:math';
 import 'package:meta/meta.dart';
 import 'package:relic/relic.dart';
 import 'package:sarus/src/config/cors_config.dart';
-import 'package:sarus/src/http/http_exception.dart';
+import 'package:sarus/src/exceptions/http_exception.dart';
 
 /// Middleware that applies [CorsConfig] headers to outgoing responses and
 /// optionally answers `OPTIONS` preflight requests with `204 No Content`.

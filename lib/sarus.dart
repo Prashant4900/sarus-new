@@ -5,6 +5,7 @@ export 'package:relic/relic.dart' hide Response;
 
 export 'src/config/config.dart';
 export 'src/core/core.dart';
+export 'src/exceptions/exceptions.dart';
 export 'src/http/http.dart';
 export 'src/routing/routing.dart';
 export 'src/testing/testing.dart';

@@ -108,7 +108,7 @@ cross-origin browser connections, and the demo doesn't negotiate subprotocols.
 ## Environment and run
 
 Declared variables and flavor files are configured in `sarus.yaml`. Only those
-variables are loaded; OS environment variables override values from `.env`.
+variables are loaded; OS environment variables override values from the selected file. Generated `AppEnv` selects the configured filename and passes its path to `SarusEnv.load`. With no flavor mapping, the default file is `.env`.
 
 ```sh
 # From the repository root, generate environment bindings if needed:

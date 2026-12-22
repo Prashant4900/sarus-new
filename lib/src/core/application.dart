@@ -4,7 +4,7 @@ import 'dart:io' hide HttpException;
 import 'package:relic/relic.dart' hide logRequests;
 import 'package:relic/relic.dart' as relic show logRequests;
 import 'package:sarus/src/config/cors_config.dart';
-import 'package:sarus/src/http/http_exception.dart';
+import 'package:sarus/src/exceptions/http_exception.dart';
 import 'package:sarus/src/http/response.dart' as sarus;
 import 'package:sarus/src/routing/controller.dart';
 import 'package:sarus/src/routing/router.dart';

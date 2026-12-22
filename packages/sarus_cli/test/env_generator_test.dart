@@ -56,7 +56,7 @@ env:
   default: staging
   flavors:
     development: .env
-    staging: .env.staging
+    staging: staging.custom
     production: .env.prod
   variables:
     APP_ENV:
@@ -103,7 +103,11 @@ env:
         dartContent,
         contains("static const String defaultFlavor = 'staging';"),
       );
-      expect(dartContent, contains("'staging': '.env.staging'"));
+      expect(dartContent, contains("'staging': 'staging.custom'"));
+      expect(
+        dartContent,
+        contains("flavors.isEmpty ? '.env' : flavors[selectedFlavor]"),
+      );
       expect(
         dartContent,
         contains('String get appEnv => _env.get(_appEnvField);'),
@@ -144,6 +148,33 @@ env:
       stdoutBuffer.clear();
       expect(await runner.run(['env', '-d', tempDir.path]), 0);
       expect(stdoutBuffer.toString(), contains('Env files up to date'));
+    });
+
+    test('loads legacy pubspec env config with the default file', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'sarus_pubspec_env_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      await File('${tempDir.path}/pubspec.yaml').writeAsString('''
+name: demo_app
+sarus:
+  env:
+    variables:
+      PORT:
+        type: int
+        default: 3000
+''');
+      final result = await EnvGenerator.generateIfConfigured(tempDir.path);
+      expect(result.configured, isTrue);
+      expect(result.envFiles, ['.env']);
+      expect(result.defaultPort, 3000);
+      final bindings = File('${tempDir.path}/${EnvGenerator.generatedDartPath}')
+          .readAsStringSync();
+      expect(
+        bindings,
+        contains('static const Map<String, String> flavors = {};'),
+      );
+      expect(bindings, contains('pubspec.yaml (sarus.env)'));
     });
 
     test('build syncs env when configured', () async {

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:relic/relic.dart';
-import 'package:sarus/src/http/http_exception.dart';
+import 'package:sarus/src/exceptions/http_exception.dart';
 
 /// JSON conveniences on native Relic requests and responses.
 extension JsonRequest on Request {

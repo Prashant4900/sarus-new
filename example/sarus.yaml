@@ -2,9 +2,9 @@ env:
   default: development
 
   flavors:
-    development: .env
-    staging: .env.staging
-    production: .env.prod
+    development: .env.dev
+    staging: .env.staging123
+    production: .env.prod123
 
   variables:
     APP_ENV:

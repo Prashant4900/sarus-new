@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -24,6 +25,7 @@ class EnvGenerationResult {
     this.variableCount = 0,
     this.defaultPort = 8080,
     this.dockerVariables = const [],
+    this.envFiles = const [],
   });
 
   /// Empty result when `pubspec.yaml` or `sarus.env` is not configured.
@@ -43,6 +45,9 @@ class EnvGenerationResult {
 
   /// Docker `ENV` declarations derived from `sarus.env.variables`.
   final List<DockerEnvVariable> dockerVariables;
+
+  /// Configured local environment files.
+  final List<String> envFiles;
 }
 
 /// Generates `lib/gen/env.g.dart` and `.env.example` from `sarus.yaml`
@@ -56,12 +61,6 @@ abstract final class EnvGenerator {
 
   /// Relative path of the generated example env file.
   static const exampleEnvPath = '.env.example';
-
-  static const Map<String, String> _defaultFlavors = {
-    'development': '.env',
-    'staging': '.env.staging',
-    'production': '.env.prod',
-  };
 
   /// Reads `env` configuration from `$directory/sarus.yaml` (or falls back to
   /// `sarus.env` in `$directory/pubspec.yaml`) and generates files if
@@ -102,6 +101,9 @@ abstract final class EnvGenerator {
       variableCount: spec.variables.length,
       defaultPort: defaultPort,
       dockerVariables: List.unmodifiable(dockerVariables),
+      envFiles: List.unmodifiable(
+        spec.flavors.isEmpty ? ['.env'] : spec.flavors.values,
+      ),
     );
   }
 
@@ -132,97 +134,54 @@ abstract final class EnvGenerator {
   }
 
   static (String, YamlMap)? _loadEnvSection(String directory) {
-    final sarusFile = File(p.join(directory, configFilePath));
-    if (sarusFile.existsSync()) {
-      final parsed = loadYaml(sarusFile.readAsStringSync());
-      if (parsed is! YamlMap) {
-        return null;
-      }
-      final envSection = parsed['env'];
-      if (envSection == null) {
-        return null;
-      }
-      if (envSection is! YamlMap) {
-        throw const FormatException(
-          'Expected "env" in sarus.yaml to be a YAML map.',
-        );
-      }
-      return ('sarus.yaml (env)', envSection);
-    }
+    final config = File(p.join(directory, configFilePath));
+    final fromConfig = config.existsSync();
+    final file = fromConfig ? config : File(p.join(directory, 'pubspec.yaml'));
+    if (!file.existsSync()) return null;
 
-    final pubspecFile = File(p.join(directory, 'pubspec.yaml'));
-    if (!pubspecFile.existsSync()) {
-      return null;
-    }
+    final parsed = loadYaml(file.readAsStringSync());
+    if (parsed is! YamlMap) return null;
 
-    final parsed = loadYaml(pubspecFile.readAsStringSync());
-    if (parsed is! YamlMap) {
-      return null;
-    }
+    final section = fromConfig ? parsed : parsed['sarus'];
+    if (section is! YamlMap) return null;
 
-    final sarusSection = parsed['sarus'];
-    if (sarusSection is! YamlMap) {
-      return null;
+    final env = section['env'];
+    if (env == null) return null;
+    if (env is! YamlMap) {
+      final name = fromConfig ? 'env' : 'sarus.env';
+      throw FormatException('Expected "$name" to be a YAML map.');
     }
-
-    final envSection = sarusSection['env'];
-    if (envSection == null) {
-      return null;
-    }
-    if (envSection is! YamlMap) {
-      throw const FormatException('Expected "sarus.env" to be a YAML map.');
-    }
-    return ('pubspec.yaml (sarus.env)', envSection);
+    return (fromConfig ? 'sarus.yaml (env)' : 'pubspec.yaml (sarus.env)', env);
   }
 
   static (int, List<DockerEnvVariable>) _buildDockerEnv(_EnvSpec spec) {
     var defaultPort = 8080;
-    final entries = <DockerEnvVariable>[];
-    var hasAppEnv = false;
-    var hasHost = false;
-    var hasPort = false;
+    final values = {'APP_ENV': 'production', 'HOST': '0.0.0.0', 'PORT': '8080'};
 
     for (final variable in spec.variables) {
-      if (variable.name == 'APP_ENV') {
-        hasAppEnv = true;
-        entries.add(
-          const DockerEnvVariable(name: 'APP_ENV', value: 'production'),
-        );
-        continue;
-      }
-
-      if (variable.name == 'HOST') {
-        hasHost = true;
-        final value = (!variable.isSecret && variable.hasDefault)
-            ? variable.formatExampleValue()
-            : '0.0.0.0';
-        entries.add(DockerEnvVariable(name: 'HOST', value: value));
-        continue;
-      }
-
-      if (variable.name == 'PORT') {
-        hasPort = true;
-        if (!variable.isSecret && variable.defaultValue is int) {
-          defaultPort = variable.defaultValue! as int;
-        }
-        entries.add(DockerEnvVariable(name: 'PORT', value: '$defaultPort'));
-        continue;
-      }
-
-      final value = (variable.isSecret || !variable.hasDefault)
-          ? ''
+      final defaultValue = variable.isSecret || !variable.hasDefault
+          ? null
           : variable.formatExampleValue();
-      entries.add(DockerEnvVariable(name: variable.name, value: value));
+      if (variable.name == 'PORT' &&
+          !variable.isSecret &&
+          variable.defaultValue is int) {
+        defaultPort = variable.defaultValue! as int;
+      }
+      values[variable.name] = switch (variable.name) {
+        'APP_ENV' => 'production',
+        'HOST' => defaultValue ?? '0.0.0.0',
+        'PORT' => '$defaultPort',
+        _ => defaultValue ?? '',
+      };
     }
 
-    final prefix = <DockerEnvVariable>[
-      if (!hasAppEnv)
-        const DockerEnvVariable(name: 'APP_ENV', value: 'production'),
-      if (!hasHost) const DockerEnvVariable(name: 'HOST', value: '0.0.0.0'),
-      if (!hasPort) const DockerEnvVariable(name: 'PORT', value: '8080'),
-    ];
-
-    return (defaultPort, [...prefix, ...entries]);
+    return (
+      defaultPort,
+      [
+        for (final entry in values.entries)
+          DockerEnvVariable(name: entry.key, value: entry.value),
+      ],
+    );
   }
 
   static Future<bool> _writeIfChanged(String path, String content) async {
@@ -236,51 +195,57 @@ abstract final class EnvGenerator {
   }
 
   static String _renderDartFile(_EnvSpec spec, {required String sourceLabel}) {
-    final buffer = StringBuffer()
-      ..writeln('// GENERATED CODE - DO NOT MODIFY BY HAND.')
-      ..writeln('// Source: $sourceLabel')
-      ..writeln()
-      ..writeln("import 'package:sarus/sarus.dart';")
-      ..writeln()
-      ..writeln(
-        '/// Generated allowlisted environment configuration from '
-        '`$sourceLabel`.',
-      )
-      ..writeln('class AppEnv {')
-      ..writeln('  AppEnv._(this._env);')
-      ..writeln()
-      ..writeln('  /// Loads and validates declared variables for [flavor].')
-      ..writeln('  factory AppEnv.load({')
-      ..writeln('    String? flavor,')
-      ..writeln('    Map<String, String>? environment,')
-      ..writeln('    String? baseDirectory,')
-      ..writeln('  }) {')
-      ..writeln('    return AppEnv._(')
-      ..writeln('      SarusEnv.load(')
-      ..writeln('        schema,')
-      ..writeln('        flavor: flavor,')
-      ..writeln('        defaultFlavor: defaultFlavor,')
-      ..writeln('        flavors: flavors,')
-      ..writeln('        environment: environment,')
-      ..writeln('        baseDirectory: baseDirectory,')
-      ..writeln('      ),')
-      ..writeln('    );')
-      ..writeln('  }')
-      ..writeln()
-      ..writeln('  /// Creates an [AppEnv] from an in-memory map for tests.')
-      ..write('  factory AppEnv.fromMap(')
-      ..writeln("Map<String, String> values, {String flavor = 'test'}) {")
-      ..write('    return AppEnv._(')
-      ..writeln('SarusEnv.fromMap(schema, values, flavor: flavor));')
-      ..writeln('  }')
-      ..writeln()
-      ..writeln('  /// Default flavor used when `APP_ENV` is unset.')
-      ..writeln(
-        '  static const String defaultFlavor = '
-        '${_dartString(spec.defaultFlavor)};',
-      )
-      ..writeln()
-      ..writeln('  /// Optional flavor `.env` file mapping.');
+    final buffer = StringBuffer('''
+// GENERATED CODE - DO NOT MODIFY BY HAND.
+// Source: $sourceLabel
+
+import 'dart:io';
+
+import 'package:sarus/sarus.dart';
+
+/// Generated allowlisted environment configuration from `$sourceLabel`.
+class AppEnv {
+  AppEnv._(this._env, this.flavor);
+
+  /// Loads and validates declared variables for [flavor].
+  factory AppEnv.load({
+    String? flavor,
+    Map<String, String>? environment,
+    String? baseDirectory,
+  }) {
+    final values = environment ?? Platform.environment;
+    const production = bool.fromEnvironment('SARUS_PRODUCTION');
+    final appEnv = values['APP_ENV'];
+    final selectedFlavor =
+        flavor ??
+        (appEnv == null || appEnv.isEmpty
+            ? (production ? 'production' : defaultFlavor)
+            : appEnv);
+    return AppEnv._(
+      SarusEnv.load(
+        schema,
+        filePath: production
+            ? null
+            : (flavors.isEmpty ? '.env' : flavors[selectedFlavor]),
+        environment: production && (appEnv == null || appEnv.isEmpty)
+            ? {...values, 'APP_ENV': selectedFlavor}
+            : values,
+        baseDirectory: baseDirectory,
+      ),
+      selectedFlavor,
+    );
+  }
+
+  /// Creates an [AppEnv] from an in-memory map for tests.
+  factory AppEnv.fromMap(Map<String, String> values, {String flavor = 'test'}) {
+    return AppEnv._(SarusEnv.fromMap(schema, values), flavor);
+  }
+
+  /// Default flavor used when `APP_ENV` is unset.
+  static const String defaultFlavor = ${_dartString(spec.defaultFlavor)};
+
+  /// Optional flavor `.env` file mapping.
+''');
 
     if (spec.flavors.isEmpty) {
       buffer
@@ -321,7 +286,7 @@ abstract final class EnvGenerator {
       ..writeln('  final SarusEnv _env;')
       ..writeln()
       ..writeln('  /// Active environment flavor name.')
-      ..writeln('  String get flavor => _env.flavor;');
+      ..writeln('  final String flavor;');
 
     for (final variable in spec.variables) {
       final fieldName = '_${variable.dartName}Field';
@@ -369,26 +334,10 @@ abstract final class EnvGenerator {
           ..writeln('    ${variable.name}:')
           ..writeln('      type: ${variable.type}');
         if (variable.type == 'list' && variable.separator != ',') {
-          buffer.writeln('      separator: ${_yamlScalar(variable.separator)}');
+          buffer.writeln('      separator: ${jsonEncode(variable.separator)}');
         }
         if (variable.hasDefault) {
-          if (variable.type == 'list') {
-            final items = variable.defaultValue! as List<String>;
-            if (items.isEmpty) {
-              buffer.writeln('      default: []');
-            } else {
-              buffer.writeln('      default:');
-              for (final item in items) {
-                buffer.writeln('        - ${_yamlScalar(item)}');
-              }
-            }
-          } else if (variable.type == 'int' || variable.type == 'bool') {
-            buffer.writeln('      default: ${variable.defaultValue}');
-          } else {
-            buffer.writeln(
-              '      default: ${_yamlScalar('${variable.defaultValue}')}',
-            );
-          }
+          buffer.writeln('      default: ${jsonEncode(variable.defaultValue)}');
         }
         if (variable.isRequired) {
           buffer.writeln('      required: true');
@@ -416,13 +365,11 @@ class _EnvSpec {
 
     final flavors = <String, String>{};
     final rawFlavors = yaml['flavors'];
-    if (rawFlavors == null) {
-      flavors.addAll(EnvGenerator._defaultFlavors);
-    } else if (rawFlavors is YamlMap) {
+    if (rawFlavors is YamlMap) {
       for (final entry in rawFlavors.entries) {
         flavors['${entry.key}'] = '${entry.value}';
       }
-    } else {
+    } else if (rawFlavors != null) {
       throw const FormatException('Expected "env.flavors" to be a YAML map.');
     }
 
@@ -467,7 +414,6 @@ class _EnvSpec {
                   dartName: variable.dartName,
                   type: variable.type,
                   defaultValue: 'production',
-                  hasDefault: true,
                   isRequired: variable.isRequired,
                   isSecret: variable.isSecret,
                   separator: variable.separator,
@@ -489,7 +435,6 @@ class _EnvVariableSpec {
     required this.dartName,
     required this.type,
     required this.defaultValue,
-    required this.hasDefault,
     required this.isRequired,
     required this.isSecret,
     required this.separator,
@@ -507,8 +452,7 @@ class _EnvVariableSpec {
     final isRequired = _parseBoolFlag(map?['required'], name, 'required');
     final isSecret = _parseBoolFlag(map?['secret'], name, 'secret');
     final separator = '${map?['separator'] ?? ','}';
-    final hasDefault = map != null && map.containsKey('default');
-    final rawDefault = hasDefault ? map['default'] : null;
+    final rawDefault = map?['default'];
 
     if (!const {'string', 'int', 'bool', 'list'}.contains(type)) {
       throw FormatException(
@@ -518,7 +462,7 @@ class _EnvVariableSpec {
     }
 
     final Object? normalizedDefault;
-    if (!hasDefault || rawDefault == null) {
+    if (rawDefault == null) {
       normalizedDefault = null;
     } else {
       normalizedDefault = switch (type) {
@@ -553,7 +497,6 @@ class _EnvVariableSpec {
       dartName: toCamelCase(name),
       type: type,
       defaultValue: normalizedDefault,
-      hasDefault: normalizedDefault != null,
       isRequired: isRequired,
       isSecret: isSecret,
       separator: separator,
@@ -564,7 +507,7 @@ class _EnvVariableSpec {
   final String dartName;
   final String type;
   final Object? defaultValue;
-  final bool hasDefault;
+  bool get hasDefault => defaultValue != null;
   final bool isRequired;
   final bool isSecret;
   final String separator;
@@ -656,12 +599,4 @@ String _dartString(String value) {
       .replaceAll('\r', r'\r')
       .replaceAll('\t', r'\t');
   return "'$escaped'";
-}
-
-String _yamlScalar(String value) {
-  final escaped = value
-      .replaceAll(r'\', r'\\')
-      .replaceAll('"', r'\"')
-      .replaceAll('\n', r'\n');
-  return '"$escaped"';
 }

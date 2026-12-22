@@ -113,7 +113,7 @@ env:
   default: development
   flavors:
     development: .env
-    staging: .env.staging
+    staging: staging.custom
     production: .env.prod
   variables:
     APP_ENV:
@@ -138,6 +138,8 @@ env:
       type: string
 ''');
 
+        await File('${tempDir.path}/staging.custom')
+            .writeAsString('SECRET=custom');
         await BuildRunner(
           workingDirectory: tempDir.path,
           stdoutSink: StringBuffer(),
@@ -166,9 +168,17 @@ env:
         );
         final prodSarusYaml = File('${tempDir.path}/build/sarus.yaml')
             .readAsStringSync();
-        expect(prodSarusYaml, contains('default: production'));
+        final prodEnv = (loadYaml(prodSarusYaml) as YamlMap)['env'] as YamlMap;
+        final variables = prodEnv['variables'] as YamlMap;
+        expect(prodEnv['default'], 'production');
+        expect((variables['CORS_ORIGINS'] as YamlMap)['default'], ['*']);
+        expect((variables['PORT'] as YamlMap)['default'], 3000);
         expect(prodSarusYaml, isNot(contains('flavors:')));
-        expect(prodSarusYaml, isNot(contains('.env.staging')));
+        expect(prodSarusYaml, isNot(contains('staging.custom')));
+        expect(
+          File('${tempDir.path}/build/staging.custom').existsSync(),
+          isFalse,
+        );
         expect(
           File('${tempDir.path}/build/lib/gen/env.g.dart').readAsStringSync(),
           allOf(

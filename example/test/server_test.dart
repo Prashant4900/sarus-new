@@ -10,6 +10,24 @@ import 'package:test/test.dart';
 
 void main() {
   group('AppConfig', () {
+    test('selects the exact configured environment filename', () async {
+      final dir = await Directory.systemTemp.createTemp('sarus_app_env_');
+      addTearDown(() => dir.delete(recursive: true));
+      await File('${dir.path}/${AppEnv.flavors['development']}')
+          .writeAsString('PORT=8081');
+      await File('${dir.path}/${AppEnv.flavors['staging']}')
+          .writeAsString('PORT=8082');
+      await File('${dir.path}/.env').writeAsString('PORT=9999');
+      expect(AppEnv.load(baseDirectory: dir.path, environment: {}).port, 8081);
+      expect(
+        AppEnv.load(
+          baseDirectory: dir.path,
+          environment: {'APP_ENV': 'staging'},
+        ).port,
+        8082,
+      );
+    });
+
     test('loads environment defaults and allowlisted overrides', () {
       final env = AppEnv.fromMap({
         'APP_ENV': 'production',

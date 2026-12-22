@@ -7,13 +7,16 @@ void main() {
   test(
     'application exceptions preserve native typed and multi-value headers',
     () {
-      final response = HttpException(
+      final exception = HttpException(
         409,
         'Conflict',
         headers: Headers.fromMap({
           'x-example': ['first', 'second'],
         }),
-      ).toResponse();
+      );
+      expect(exception, isA<SarusException>());
+      expect(exception.message, 'Conflict');
+      final response = exception.toResponse();
       expect(response.headers['x-example'], ['first', 'second']);
       final methodError = const MethodNotAllowedException(
         'Method Not Allowed',

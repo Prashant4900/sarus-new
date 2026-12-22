@@ -1,11 +1,13 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND.
 // Source: sarus.yaml (env)
 
+import 'dart:io';
+
 import 'package:sarus/sarus.dart';
 
 /// Generated allowlisted environment configuration from `sarus.yaml (env)`.
 class AppEnv {
-  AppEnv._(this._env);
+  AppEnv._(this._env, this.flavor);
 
   /// Loads and validates declared variables for [flavor].
   factory AppEnv.load({
@@ -13,21 +15,32 @@ class AppEnv {
     Map<String, String>? environment,
     String? baseDirectory,
   }) {
+    final values = environment ?? Platform.environment;
+    const production = bool.fromEnvironment('SARUS_PRODUCTION');
+    final appEnv = values['APP_ENV'];
+    final selectedFlavor =
+        flavor ??
+        (appEnv == null || appEnv.isEmpty
+            ? (production ? 'production' : defaultFlavor)
+            : appEnv);
     return AppEnv._(
       SarusEnv.load(
         schema,
-        flavor: flavor,
-        defaultFlavor: defaultFlavor,
-        flavors: flavors,
-        environment: environment,
+        filePath: production
+            ? null
+            : (flavors.isEmpty ? '.env' : flavors[selectedFlavor]),
+        environment: production && (appEnv == null || appEnv.isEmpty)
+            ? {...values, 'APP_ENV': selectedFlavor}
+            : values,
         baseDirectory: baseDirectory,
       ),
+      selectedFlavor,
     );
   }
 
   /// Creates an [AppEnv] from an in-memory map for tests.
   factory AppEnv.fromMap(Map<String, String> values, {String flavor = 'test'}) {
-    return AppEnv._(SarusEnv.fromMap(schema, values, flavor: flavor));
+    return AppEnv._(SarusEnv.fromMap(schema, values), flavor);
   }
 
   /// Default flavor used when `APP_ENV` is unset.
@@ -35,9 +48,9 @@ class AppEnv {
 
   /// Optional flavor `.env` file mapping.
   static const Map<String, String> flavors = {
-    'development': '.env',
-    'staging': '.env.staging',
-    'production': '.env.prod',
+    'development': '.env.dev',
+    'staging': '.env.staging123',
+    'production': '.env.prod123',
   };
 
   static const _appEnvField = EnvString('APP_ENV', defaultValue: 'development');
@@ -56,7 +69,7 @@ class AppEnv {
   final SarusEnv _env;
 
   /// Active environment flavor name.
-  String get flavor => _env.flavor;
+  final String flavor;
 
   /// Resolved value of `APP_ENV`.
   String get appEnv => _env.get(_appEnvField);

@@ -16,7 +16,8 @@ Guidance for AI coding assistants working in the `sarus` repository.
 - `lib/sarus.dart` — Public entrypoint re-exporting Relic and Sarus configuration, application, JSON helpers, policy middleware, logging, feature organization, and testing.
 - `lib/src/core/` — Application setup, environment startup and lifecycle through public `RelicServer` and `IOAdapter`.
 - `lib/src/config/` — `CorsConfig` and `SarusEnv`; application configuration uses plain Dart classes.
-- `lib/src/http/` — JSON helpers, policy middleware and application HTTP exceptions. Use Relic's native HTTP primitives directly.
+- `lib/src/http/` — JSON helpers and policy middleware. Use Relic's native HTTP primitives directly.
+- `lib/src/exceptions/` — Framework-owned exceptions share the public `SarusException` base; HTTP and environment exceptions live here.
 - Logging — native Relic `Logger`, `LoggerType`, `logMessage` and `logRequests`; application logger callbacks can customize output.
 - `lib/src/routing/` — Optional Sarus feature classes register on native `RelicRouter`.
 - `lib/src/testing/` — `SarusTestClient` uses the public Relic adapter API.
