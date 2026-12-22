@@ -20,7 +20,7 @@ Guidance for AI coding assistants working in the `sarus` repository.
 - `lib/src/exceptions/` — Framework-owned exceptions share the public `SarusException` base; HTTP and environment exceptions live here.
 - Logging — native Relic `Logger`, `LoggerType`, `logMessage` and `logRequests`; application logger callbacks can customize output.
 - `lib/src/routing/` — Optional Sarus feature classes register on native `RelicRouter`.
-- `lib/src/testing/` — `SarusTestClient` uses the public Relic adapter API.
+- `test/support/http_helper.dart` — HTTP integration tests use Dart's native client and a real loopback server.
 - `example/` — Standalone starter app with configuration and auth features.
 - `test/` — Application, config, env, logging, middleware and native Relic integration tests.
 - `tool/relic_feasibility/` — Isolated Relic feasibility and protocol tests.

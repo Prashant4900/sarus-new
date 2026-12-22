@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -139,37 +140,37 @@ void main() {
   });
 
   test('request JSON helper accepts any JSON value', () async {
-    final client = SarusTestClient(_App());
-    final response = await client.post('/value', json: [1, 2, 3]);
-    expect(await response.readAsJson(), [1, 2, 3]);
+    final client = await startTestApp(_App());
+    final response = await client('POST', '/value', json: [1, 2, 3]);
+    expect(jsonDecode(response.body), [1, 2, 3]);
   });
 
   test('uses Relic requests and responses and shares setup', () async {
     final app = _App();
-    final client = SarusTestClient(app);
+    final client = await startTestApp(app);
     final responses = await Future.wait([
-      client.get('/native'),
-      client.post('/echo', json: {'text': 'hello'}),
+      client('GET', '/native'),
+      client('POST', '/echo', json: {'text': 'hello'}),
     ]);
     expect(app.setupCount, 1);
-    expect(app.isRunning, isFalse);
-    expect(responses[0], isA<relic.Response>());
-    expect(await responses[0].readAsString(), 'native');
-    expect(await responses[1].readAsString(), 'hello');
+    expect(app.isRunning, isTrue);
+    expect(responses[0].body, 'native');
+    expect(responses[1].body, 'hello');
     expect(responses[0].headers['x-request-id'], isNotEmpty);
     expect(responses[0].headers['x-content-type-options'], ['nosniff']);
   });
 
   test('native route graph, explicit verbs and scoped middleware', () async {
-    final client = SarusTestClient(_App());
-    final denied = await client.get('/api/items/42');
+    final client = await startTestApp(_App());
+    final denied = await client('GET', '/api/items/42');
     expect(denied.statusCode, 401);
-    final allowed = await client.get(
+    final allowed = await client(
+      'GET',
       '/api/items/42',
       headers: {'authorization': 'Bearer secret'},
     );
-    expect(await allowed.readAsJson(), {'id': '42', 'user': 'alice'});
-    final unsupported = await client.delete('/api/items/42');
+    expect(jsonDecode(allowed.body), {'id': '42', 'user': 'alice'});
+    final unsupported = await client('DELETE', '/api/items/42');
     expect(unsupported.statusCode, 405);
     expect(
       unsupported.headers.allow,
@@ -178,33 +179,35 @@ void main() {
   });
 
   test('JSON errors, limits and CORS apply to native responses', () async {
-    final client = SarusTestClient(_App());
-    final malformed = await client.post('/echo', body: '{');
+    final client = await startTestApp(_App());
+    final malformed = await client('POST', '/echo', body: '{');
     expect(malformed.statusCode, 400);
-    final large = await client.post('/limited', json: {'text': 'x' * 40});
+    final large = await client('POST', '/limited', json: {'text': 'x' * 40});
     expect(large.statusCode, 413);
-    final error = await client.get(
+    final error = await client(
+      'GET',
       '/error',
       headers: {'origin': 'https://example.com'},
     );
-    expect(await error.readAsJson(), {'error': 'Invalid'});
+    expect(jsonDecode(error.body), {'error': 'Invalid'});
     expect(error.headers['access-control-allow-origin'], [
       'https://example.com',
     ]);
     expect(error.headers['x-request-id'], isNotEmpty);
-    final preflight = await client.options('/native');
+    final preflight = await client('OPTIONS', '/native');
     expect(preflight.statusCode, 204);
   });
 
   test('uses Relic native form parsing and native error responses', () async {
-    final client = SarusTestClient(_App());
-    final form = await client.post(
+    final client = await startTestApp(_App());
+    final form = await client(
+      'POST',
       '/form',
       body: 'name=alice',
       headers: {'content-type': 'application/x-www-form-urlencoded'},
     );
-    expect(await form.readAsJson(), {'name': 'alice'});
-    final unsupported = await client.post('/form', body: 'name=alice');
+    expect(jsonDecode(form.body), {'name': 'alice'});
+    final unsupported = await client('POST', '/form', body: 'name=alice');
     expect(unsupported.statusCode, 415);
   });
 

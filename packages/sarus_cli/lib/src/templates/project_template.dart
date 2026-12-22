@@ -147,12 +147,12 @@ class App extends SarusApplication {
 ''',
     'test/server_test.dart':
         '''
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:$projectName/config/app_config.dart';
 import 'package:$projectName/gen/env.g.dart';
 import 'package:$projectName/main.dart';
-import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -161,28 +161,46 @@ void main() {
       final app = App(
         config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})),
       );
-      final client = SarusTestClient(app);
-      addTearDown(app.stop);
+      addTearDown(() => app.stop(force: true));
+      final server = await app.start(
+        host: InternetAddress.loopbackIPv4,
+        port: 0,
+      );
+      final client = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(() => client.close(force: true));
 
-      final rootRes = await client.get('/');
+      Future<({int statusCode, HttpHeaders headers, String body})> send(
+        String method,
+        String path,
+      ) async {
+        final request = await client.open(method, '127.0.0.1', server.port, path);
+        final response = await request.close();
+        return (
+          statusCode: response.statusCode,
+          headers: response.headers,
+          body: await utf8.decodeStream(response),
+        );
+      }
+
+      final rootRes = await send('GET', '/');
       expect(rootRes.statusCode, HttpStatus.ok);
-      expect(rootRes.headers['access-control-allow-origin']?.firstOrNull, '*');
-      expect(await rootRes.readAsJson(), {
+      expect(rootRes.headers.value('access-control-allow-origin'), '*');
+      expect(jsonDecode(rootRes.body), {
         'message': 'Hello from Sarus!',
         'env': 'test',
       });
 
-      final healthRes = await client.get('/health');
+      final healthRes = await send('GET', '/health');
       expect(healthRes.statusCode, HttpStatus.ok);
-      expect(await healthRes.readAsJson(), {'status': 'ok'});
+      expect(jsonDecode(healthRes.body), {'status': 'ok'});
 
-      final optionsRes = await client.options('/');
+      final optionsRes = await send('OPTIONS', '/');
       expect(optionsRes.statusCode, HttpStatus.noContent);
-      expect(optionsRes.headers['access-control-allow-origin']?.firstOrNull, '*');
+      expect(optionsRes.headers.value('access-control-allow-origin'), '*');
 
-      final missingRes = await client.get('/missing');
+      final missingRes = await send('GET', '/missing');
       expect(missingRes.statusCode, HttpStatus.notFound);
-      expect(await missingRes.readAsJson(), {'error': 'Not Found'});
+      expect(jsonDecode(missingRes.body), {'error': 'Not Found'});
     });
   });
 }

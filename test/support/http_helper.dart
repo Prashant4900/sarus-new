@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:sarus/sarus.dart';
+import 'package:test/test.dart';
+
 /// Sends a raw HTTP request to `127.0.0.1:[port]` bypassing environment HTTP
 /// proxies and returns `(statusCode, bodyBytes, headers)`.
 Future<(int, List<int>, HttpHeaders)> sendHttpBytes(
@@ -20,7 +23,9 @@ Future<(int, List<int>, HttpHeaders)> sendHttpBytes(
     request.followRedirects = followRedirects;
     headers?.forEach(request.headers.set);
     if (body != null) {
-      request.add(body);
+      request
+        ..contentLength = body.length
+        ..add(body);
     }
     final response = await request.close();
     final chunks = <int>[];
@@ -52,4 +57,49 @@ Future<(int, String, HttpHeaders)> sendHttp(
     autoUncompress: autoUncompress,
   );
   return (status, utf8.decode(bytes), resHeaders);
+}
+
+/// A buffered response from an HTTP request to the actual server.
+typedef TestResponse = ({int statusCode, String body, Headers headers});
+
+/// Sends an HTTP request to a server started for the current test.
+typedef TestRequest = Future<TestResponse> Function(
+  String method,
+  String path, {
+  Map<String, String>? headers,
+  Object? json,
+  String? body,
+});
+
+/// Starts the application on a loopback ephemeral port and registers cleanup.
+Future<TestRequest> startTestApp(SarusApplication app) async {
+  addTearDown(() => app.stop(force: true));
+  final server = await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+  Future<TestResponse> send(
+    String method,
+    String path, {
+    Map<String, String>? headers,
+    Object? json,
+    String? body,
+  }) async {
+    final (status, text, receivedHeaders) = await sendHttp(
+      method,
+      server.port,
+      path,
+      headers: {
+        ...?headers,
+        if (json != null) 'content-type': 'application/json',
+      },
+      body: json == null ? body : jsonEncode(json),
+    );
+    final resultHeaders = <String, List<String>>{};
+    receivedHeaders.forEach((name, values) => resultHeaders[name] = values);
+    return (
+      statusCode: status,
+      body: text,
+      headers: Headers.fromMap(resultHeaders),
+    );
+  }
+
+  return send;
 }

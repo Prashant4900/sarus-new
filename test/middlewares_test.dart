@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:io' show HttpStatus;
 
 import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
+
+import 'support/http_helper.dart';
 
 void main() {
   test(
@@ -39,23 +42,24 @@ void main() {
         const RequestIdMiddleware(),
         handler: (request) => Response.text(requestId.get(request).value),
       );
-      addTearDown(app.stop);
-      final client = SarusTestClient(app);
-      final first = await client.get('/');
-      final second = await client.get('/');
+      final client = await startTestApp(app);
+      final first = await client('GET', '/');
+      final second = await client('GET', '/');
       final firstId = first.headers['x-request-id']!.single;
       final secondId = second.headers['x-request-id']!.single;
       expect(firstId, matches(RegExp(r'^[A-Za-z0-9_-]{22}$')));
       expect(secondId, isNot(firstId));
-      expect(await first.readAsString(), firstId);
+      expect(first.body, firstId);
 
-      final supplied = await client.get(
+      final supplied = await client(
+        'GET',
         '/',
         headers: {'x-request-id': 'demo-id'},
       );
       expect(supplied.headers['x-request-id']!.single, 'demo-id');
-      expect(await supplied.readAsString(), 'demo-id');
-      final oversized = await client.get(
+      expect(supplied.body, 'demo-id');
+      final oversized = await client(
+        'GET',
         '/',
         headers: {'x-request-id': 'a' * 129},
       );
@@ -79,9 +83,9 @@ void main() {
           store: InMemoryRateLimitStore(now: () => now),
         );
         final app = _MiddlewareTestApp(middleware);
-        final client = SarusTestClient(app);
+        final client = await startTestApp(app);
 
-        final first = await client.get('/', headers: {'x-api-key': 'k1'});
+        final first = await client('GET', '/', headers: {'x-api-key': 'k1'});
         expect(first.statusCode, HttpStatus.ok);
         expect(first.headers['x-ratelimit-limit']?.firstOrNull, '2');
         expect(first.headers['x-ratelimit-remaining']?.firstOrNull, '1');
@@ -89,25 +93,25 @@ void main() {
         final expectedReset = '${resetAt.millisecondsSinceEpoch ~/ 1000}';
         expect(first.headers['x-ratelimit-reset']?.firstOrNull, expectedReset);
 
-        final second = await client.get('/', headers: {'x-api-key': 'k1'});
+        final second = await client('GET', '/', headers: {'x-api-key': 'k1'});
         expect(second.statusCode, HttpStatus.ok);
         expect(second.headers['x-ratelimit-remaining']?.firstOrNull, '0');
 
         // Mid-window rejection rounds Retry-After up to whole seconds.
         now = now.add(const Duration(seconds: 15, milliseconds: 200));
-        final blocked = await client.get('/', headers: {'x-api-key': 'k1'});
+        final blocked = await client('GET', '/', headers: {'x-api-key': 'k1'});
         expect(blocked.statusCode, HttpStatus.tooManyRequests);
         expect(blocked.headers['retry-after']?.firstOrNull, '45');
-        expect(await blocked.readAsJson(), {'error': 'Too Many Requests'});
+        expect(jsonDecode(blocked.body), {'error': 'Too Many Requests'});
 
         // Different key has an independent quota.
-        final otherKey = await client.get('/', headers: {'x-api-key': 'k2'});
+        final otherKey = await client('GET', '/', headers: {'x-api-key': 'k2'});
         expect(otherKey.statusCode, HttpStatus.ok);
         expect(otherKey.headers['x-ratelimit-remaining']?.firstOrNull, '1');
 
         // Window rollover restores quota and prunes expired entries.
         now = DateTime.utc(2026, 1, 1, 0, 1);
-        final resetOk = await client.get('/', headers: {'x-api-key': 'k1'});
+        final resetOk = await client('GET', '/', headers: {'x-api-key': 'k1'});
         expect(resetOk.statusCode, HttpStatus.ok);
         expect(resetOk.headers['x-ratelimit-remaining']?.firstOrNull, '1');
       },
@@ -124,13 +128,13 @@ void main() {
           message: 'Slow down',
         ),
       );
-      final client = SarusTestClient(app);
+      final client = await startTestApp(app);
 
-      final blocked = await client.get('/');
-      expect(seenKeys, ['unknown']);
+      final blocked = await client('GET', '/');
+      expect(seenKeys, ['127.0.0.1']);
       expect(blocked.statusCode, HttpStatus.tooManyRequests);
       expect(blocked.headers['retry-after']?.firstOrNull, '3');
-      expect(await blocked.readAsJson(), {'error': 'Slow down'});
+      expect(jsonDecode(blocked.body), {'error': 'Slow down'});
     });
 
     test('validates constructor arguments', () {

@@ -119,7 +119,11 @@ void main() {
         expect(File('$outputDir/test/server_test.dart').existsSync(), isTrue);
         expect(
           File('$outputDir/test/server_test.dart').readAsStringSync(),
-          allOf(contains('SarusTestClient'), isNot(contains('HttpClient'))),
+          allOf(
+            contains('HttpClient'),
+            contains('port: 0'),
+            isNot(contains('SarusTestClient')),
+          ),
         );
         expect(
           File('$outputDir/README.md').readAsStringSync(),

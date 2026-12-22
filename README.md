@@ -91,8 +91,7 @@ through `errors`. Unexpected request errors are handled through
 ### Application lifecycle
 
 Override `setup()` to initialize services and `dispose()` to release them.
-Sarus initializes the handler once per application lifecycle and shares it
-between the network server and `SarusTestClient`. Startup failures dispose
+Sarus initializes the handler once per application lifecycle. Startup failures dispose
 partial resources so a subsequent start can retry. Implementations of
 `dispose()` should tolerate incomplete setup.
 
@@ -118,7 +117,7 @@ Sarus provides:
 - Optional class-based feature organization with `SarusRouter`, `SarusController`, and `SarusEndpoint`. Endpoints declare `Map<Method, Handler> handlers`.
 - Configuration, CORS, native Relic logging, request IDs, security headers, timeouts and rate limiting.
 - Environment configuration and generated typed environment values.
-- In-process `SarusTestClient` using Relic's public adapter contracts. Use a network test for framing and upgrades.
+- API integration tests start the application on an ephemeral loopback port and use Dart's native `HttpClient`.
 - CLI commands for project and module scaffolding, environment generation, hot restart and Docker builds.
 
 Request IDs are opaque URL-safe strings generated with Dart's secure random

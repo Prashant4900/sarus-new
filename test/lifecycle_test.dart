@@ -133,16 +133,17 @@ void main() {
     expect(app.setups, 2);
   });
 
-  test('in-process setup is reused and disposed on stop', () async {
+  test('prepared handler setup is reused and disposed on stop', () async {
     final app = _App();
     addTearDown(app.stop);
-    final client = SarusTestClient(app);
-    expect(await (await client.get('/')).readAsString(), 'ready');
+    await app.buildHandler();
     await app.start(port: 0);
+    expect((await sendHttp('GET', app.boundPort, '/')).$2, 'ready');
     expect(app.setups, 1);
     await app.stop();
     expect(app.disposals, 1);
-    expect(await (await client.get('/')).readAsString(), 'ready');
+    await app.start(port: 0);
+    expect((await sendHttp('GET', app.boundPort, '/')).$2, 'ready');
     expect(app.setups, 2);
   });
 

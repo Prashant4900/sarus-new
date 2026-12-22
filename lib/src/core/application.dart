@@ -60,7 +60,7 @@ abstract class SarusApplication {
 
   /// Initializes application dependencies before building the handler.
   ///
-  /// Runs once per application lifecycle, including in-process tests.
+  /// Runs once per application lifecycle, including a prepared native handler.
   FutureOr<void> setup() {}
 
   /// Releases application dependencies after the server has closed.
@@ -229,7 +229,7 @@ abstract class SarusApplication {
   ///
   /// Concurrent calls wait for the same shutdown. The first call selects
   /// the shutdown policy. Wait for shutdown to complete before restarting.
-  /// Finish any in-process requests before calling this method.
+  /// Finish requests made through a separately mounted handler before stopping.
   Future<void> stop({bool force = false, Duration? grace}) async {
     final existing = _stopping;
     if (existing != null) return await existing;

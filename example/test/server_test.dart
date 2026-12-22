@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:example/config/app_config.dart';
 import 'package:example/gen/env.g.dart';
 import 'package:example/main.dart';
-import 'package:sarus/sarus.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -51,20 +50,44 @@ void main() {
 
   group('store API modules', () {
     late App app;
-    late SarusTestClient client;
+    late HttpClient http;
 
-    setUp(() {
+    setUp(() async {
       app = App(config: AppConfig(env: AppEnv.fromMap({'APP_ENV': 'test'})));
-      client = SarusTestClient(app);
-      addTearDown(app.stop);
+      addTearDown(() => app.stop(force: true));
+      await app.start(host: InternetAddress.loopbackIPv4, port: 0);
+      http = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(() => http.close(force: true));
     });
 
+    Future<({int statusCode, HttpHeaders headers, String body})> send(
+      String method,
+      String path, {
+      Map<String, String>? headers,
+      Object? json,
+    }) async {
+      final request = await http.open(method, '127.0.0.1', app.boundPort, path);
+      headers?.forEach(request.headers.set);
+      if (json != null) {
+        final bytes = utf8.encode(jsonEncode(json));
+        request.headers.contentType = ContentType.json;
+        request.contentLength = bytes.length;
+        request.add(bytes);
+      }
+      final response = await request.close();
+      return (
+        statusCode: response.statusCode,
+        headers: response.headers,
+        body: await utf8.decodeStream(response),
+      );
+    }
+
     test('loads JSON fixtures and exposes module routes', () async {
-      final root = await client.get('/');
+      final root = await send('GET', '/');
       expect(root.statusCode, HttpStatus.ok);
       expect(root.headers['x-request-id'], hasLength(1));
       expect(root.headers['x-content-type-options'], ['nosniff']);
-      expect(await root.readAsJson(), {
+      expect(jsonDecode(root.body), {
         'name': 'Sarus Store API',
         'environment': 'test',
         'modules': [
@@ -78,11 +101,11 @@ void main() {
         ],
       });
 
-      final health = await client.get('/health');
+      final health = await send('GET', '/health');
       expect(health.statusCode, HttpStatus.ok);
 
-      final products = await client.get('/catalog?category=stationery');
-      expect(await products.readAsJson(), {
+      final products = await send('GET', '/catalog?category=stationery');
+      expect(jsonDecode(products.body), {
         'products': [
           {
             'id': 'prd_001',
@@ -95,45 +118,49 @@ void main() {
         ],
       });
 
-      final product = await client.get('/catalog/prd_002');
-      final productBody = await product.readAsJson() as Map;
+      final product = await send('GET', '/catalog/prd_002');
+      final productBody = jsonDecode(product.body) as Map;
       expect(productBody['product'], containsPair('name', 'Canvas Tote'));
     });
 
     test('authenticates, scopes users, and protects admin reports', () async {
-      final login = await client.post(
+      final login = await send(
+        'POST',
         '/auth/login',
         json: {'email': 'sam@example.com'},
       );
       expect(login.statusCode, HttpStatus.ok);
-      final loginBody = await login.readAsJson() as Map;
+      final loginBody = jsonDecode(login.body) as Map;
       expect(loginBody['token'], 'demo-user-token');
 
-      final unauthorized = await client.get('/orders');
+      final unauthorized = await send('GET', '/orders');
       expect(unauthorized.statusCode, HttpStatus.unauthorized);
 
       final userHeaders = {
         HttpHeaders.authorizationHeader: 'Bearer demo-user-token',
       };
-      final me = await client.get('/auth/me', headers: userHeaders);
-      final meBody = await me.readAsJson() as Map;
+      final me = await send('GET', '/auth/me', headers: userHeaders);
+      final meBody = jsonDecode(me.body) as Map;
       expect(meBody['user'], containsPair('id', 'usr_002'));
-      final lowerCaseScheme = await client.get(
+      final lowerCaseScheme = await send(
+        'GET',
         '/auth/me',
         headers: {HttpHeaders.authorizationHeader: 'bearer demo-user-token'},
       );
       expect(lowerCaseScheme.statusCode, HttpStatus.ok);
-      final malformed = await client.get(
+      final malformed = await send(
+        'GET',
         '/auth/me',
         headers: {HttpHeaders.authorizationHeader: 'Bearer'},
       );
       expect(malformed.statusCode, HttpStatus.unauthorized);
 
-      final orders = await client.get('/orders', headers: userHeaders);
-      final ordersBody = await orders.readAsJson() as Map;
+      final orders = await send('GET', '/orders', headers: userHeaders);
+      final ordersBody = jsonDecode(orders.body) as Map;
       expect(ordersBody['orders'], hasLength(2));
 
-      final forbidden = await client.get(
+      final forbidden = await send(
+        'GET',
         '/admin/summary',
         headers: userHeaders,
       );
@@ -142,27 +169,32 @@ void main() {
       final adminHeaders = {
         HttpHeaders.authorizationHeader: 'Bearer demo-admin-token',
       };
-      final summary = await client.get('/admin/summary', headers: adminHeaders);
+      final summary = await send(
+        'GET',
+        '/admin/summary',
+        headers: adminHeaders,
+      );
       expect(summary.statusCode, HttpStatus.ok);
-      expect(await summary.readAsJson(), {
+      expect(jsonDecode(summary.body), {
         'users': 3,
         'products': 3,
         'orders': 2,
         'lowStockProducts': 1,
       });
 
-      final report = await client.get('/reports/sales', headers: adminHeaders);
-      expect(await report.readAsJson(), {'orders': 2, 'revenue': 49});
+      final report = await send('GET', '/reports/sales', headers: adminHeaders);
+      expect(jsonDecode(report.body), {'orders': 2, 'revenue': 49});
     });
 
     test('creates orders and mutates only in-memory stock', () async {
-      final response = await client.post(
+      final response = await send(
+        'POST',
         '/orders',
         headers: {HttpHeaders.authorizationHeader: 'Bearer demo-user-token'},
         json: {'productId': 'prd_001', 'quantity': 3},
       );
       expect(response.statusCode, HttpStatus.created);
-      final body = await response.readAsJson() as Map;
+      final body = jsonDecode(response.body) as Map;
       final order = body['order'] as Map;
       expect(order['total'], 37.5);
       expect(app.database.orders, hasLength(3));
@@ -170,14 +202,15 @@ void main() {
     });
 
     test('uses endpoint methods and returns structured errors', () async {
-      final wrongMethod = await client.delete('/catalog/prd_001');
+      final wrongMethod = await send('DELETE', '/catalog/prd_001');
       expect(wrongMethod.statusCode, HttpStatus.methodNotAllowed);
 
-      final missing = await client.get('/catalog/no-such-product');
+      final missing = await send('GET', '/catalog/no-such-product');
       expect(missing.statusCode, HttpStatus.notFound);
-      expect(await missing.readAsJson(), {'error': 'Product not found.'});
+      expect(jsonDecode(missing.body), {'error': 'Product not found.'});
 
-      final badOrder = await client.post(
+      final badOrder = await send(
+        'POST',
         '/orders',
         headers: {HttpHeaders.authorizationHeader: 'Bearer demo-user-token'},
         json: {'productId': 'prd_001', 'quantity': 0},
@@ -186,8 +219,6 @@ void main() {
     });
 
     test('serves the configured app over a real HTTP socket', () async {
-      await app.start(host: InternetAddress.loopbackIPv4, port: 0);
-
       final http = HttpClient()..findProxy = (_) => 'DIRECT';
       addTearDown(http.close);
       final request = await http.getUrl(
@@ -212,9 +243,9 @@ void main() {
     });
 
     test('restarts on the same port with fresh seed data', () async {
-      await app.start(host: '127.0.0.1', port: 0);
       final port = app.boundPort;
-      final response = await client.post(
+      final response = await send(
+        'POST',
         '/orders',
         headers: {HttpHeaders.authorizationHeader: 'Bearer demo-user-token'},
         json: {'productId': 'prd_001', 'quantity': 3},
