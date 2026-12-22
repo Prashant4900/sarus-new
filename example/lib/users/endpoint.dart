@@ -1,6 +1,6 @@
 import 'package:sarus/sarus.dart';
 
-import '../core/mock_database.dart';
+import '../data/mock_database.dart';
 
 /// Read one user profile by its ID.
 class UserEndpoint extends SarusEndpoint {

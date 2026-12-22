@@ -3,39 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:sarus_cli/src/env_generator.dart';
+import 'package:sarus_cli/src/dev/watch_paths.dart';
+import 'package:sarus_cli/src/environment/env_generator.dart';
+import 'package:sarus_cli/src/project/project_files.dart';
 import 'package:watcher/watcher.dart';
-
-/// Returns `true` if a file system change at [path] (or move [destination])
-/// should trigger a development server restart.
-///
-/// Matches `.dart` files, `sarus.yaml`, `pubspec.yaml`, and `.env` / `.env.*`
-/// files (excluding `.env.example`) and runtime `assets/` outside ignored directories such as
-/// `.dart_tool`, `.git`, `build`, `.idea`, and `.vscode`.
-bool shouldTriggerRestart(String path, {String? destination}) {
-  return _isWatchedPath(path) ||
-      (destination != null && _isWatchedPath(destination));
-}
-
-bool _isWatchedPath(String rawPath) {
-  final segments = p.split(rawPath);
-  const ignoredDirs = {'.dart_tool', '.git', 'build', '.idea', '.vscode'};
-  if (segments.any(ignoredDirs.contains)) {
-    return false;
-  }
-
-  final fileName = p.basename(rawPath);
-  if (fileName == '.env.example') {
-    return false;
-  }
-
-  return segments.contains('assets') ||
-      fileName.endsWith('.dart') ||
-      fileName == 'sarus.yaml' ||
-      fileName == 'pubspec.yaml' ||
-      fileName == '.env' ||
-      fileName.startsWith('.env.');
-}
 
 /// Runs a Dart backend entrypoint and automatically restarts it when watched
 /// files change during local development.
@@ -218,11 +189,7 @@ class DevRunner {
   Future<void> _syncEnv() async {
     try {
       final result = await EnvGenerator.generateIfConfigured(workingDirectory);
-      _envFiles = result.envFiles
-          .map(
-            (file) => p.normalize(p.absolute(p.join(workingDirectory, file))),
-          )
-          .toSet();
+      _envFiles = resolveProjectPaths(workingDirectory, result.envFiles);
       if (result.changedFiles.isNotEmpty) {
         _suppressGeneratedUntil = DateTime.now().add(
           const Duration(milliseconds: 500),

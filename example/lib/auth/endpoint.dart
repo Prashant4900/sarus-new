@@ -1,7 +1,7 @@
 import 'package:sarus/sarus.dart';
 
-import '../core/auth.dart';
-import '../core/mock_database.dart';
+import '../data/mock_database.dart';
+import 'middleware.dart';
 
 /// Current authenticated user endpoint, protected by [AuthMiddleware].
 class SessionEndpoint extends SarusEndpoint {

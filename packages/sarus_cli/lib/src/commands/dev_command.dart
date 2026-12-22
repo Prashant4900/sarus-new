@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
-import 'package:sarus_cli/src/dev_runner.dart';
+import 'package:sarus_cli/src/dev/dev_runner.dart';
 
 /// Runs the Sarus server in development mode with hot restart on file changes.
 class DevCommand extends Command<int> {

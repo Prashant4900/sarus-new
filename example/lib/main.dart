@@ -7,7 +7,7 @@ import 'assets/router.dart';
 import 'auth/router.dart';
 import 'catalog/router.dart';
 import 'config/app_config.dart';
-import 'core/mock_database.dart';
+import 'data/mock_database.dart';
 import 'orders/router.dart';
 import 'reports/router.dart';
 import 'users/router.dart';

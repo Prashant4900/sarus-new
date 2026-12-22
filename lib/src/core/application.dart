@@ -4,6 +4,8 @@ import 'dart:io' hide HttpException;
 import 'package:relic/relic.dart' hide logRequests;
 import 'package:relic/relic.dart' as relic show logRequests;
 import 'package:sarus/src/config/cors_config.dart';
+import 'package:sarus/src/config/server_port.dart';
+import 'package:sarus/src/exceptions/error_handler.dart';
 import 'package:sarus/src/exceptions/http_exception.dart';
 import 'package:sarus/src/http/response.dart' as sarus;
 import 'package:sarus/src/routing/controller.dart';
@@ -23,7 +25,7 @@ abstract class SarusApplication {
   }
 
   /// Default bind port.
-  int get port => Sarus.parsePort(Platform.environment['PORT']) ?? 8080;
+  int get port => parseServerPort(Platform.environment['PORT']) ?? 8080;
 
   /// Optional CORS policy.
   CorsConfig? get cors => null;
@@ -130,21 +132,7 @@ abstract class SarusApplication {
     }
     router.fallback ??= (_) => const NotFoundException().toResponse();
     final routeHandler = router.asHandler;
-    Handler recover(Handler next) => (request) async {
-      try {
-        return await next(request);
-      } on HttpException catch (error) {
-        return error.toResponse();
-      } on HeaderException {
-        rethrow;
-      } on FormException {
-        rethrow;
-      } on MaxBodySizeExceeded {
-        rethrow;
-      } on Object catch (error, stackTrace) {
-        return await onError(request, error, stackTrace);
-      }
-    };
+    final recover = recoverApplicationErrors(onError);
     final dispatch = recover((request) {
       if (cors != null &&
           request.method == Method.options &&
@@ -269,62 +257,6 @@ abstract class SarusApplication {
       } finally {
         _handler = null;
       }
-    }
-  }
-}
-
-/// Entrypoint runner for starting a [SarusApplication].
-abstract final class Sarus {
-  /// Parses a `PORT` environment value (`0..65535`), returning `null` when
-  /// [rawPort] is absent or blank.
-  ///
-  /// Throws a [FormatException] with an actionable message for invalid values.
-  static int? parsePort(String? rawPort) {
-    final trimmed = rawPort?.trim();
-    if (trimmed == null || trimmed.isEmpty) {
-      return null;
-    }
-    final parsed = int.tryParse(trimmed);
-    if (parsed == null || parsed < 0 || parsed > 65535) {
-      throw FormatException(
-        'Invalid PORT environment variable "$rawPort". '
-        'Expected an integer between 0 and 65535.',
-      );
-    }
-    return parsed;
-  }
-
-  /// Starts [application] using its configured host and port, and shuts down
-  /// gracefully on `SIGINT` or `SIGTERM`.
-  static Future<void> start(SarusApplication application) async {
-    final shutdownCompleter = Completer<void>();
-
-    void onSignal(ProcessSignal _) {
-      if (!shutdownCompleter.isCompleted) {
-        shutdownCompleter.complete();
-      }
-    }
-
-    final sigintSub = ProcessSignal.sigint.watch().listen(onSignal);
-    StreamSubscription<ProcessSignal>? sigtermSub;
-    try {
-      if (!Platform.isWindows) {
-        sigtermSub = ProcessSignal.sigterm.watch().listen(onSignal);
-      }
-      final server = await application.start();
-      try {
-        application.logger(
-          'Sarus server listening on '
-          '${application.host}:${server.port}',
-        );
-        await shutdownCompleter.future;
-      } finally {
-        await application.stop();
-        application.logger('Sarus server stopped.');
-      }
-    } finally {
-      await sigintSub.cancel();
-      await sigtermSub?.cancel();
     }
   }
 }

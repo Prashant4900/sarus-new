@@ -124,6 +124,22 @@ Request IDs are opaque URL-safe strings generated with Dart's secure random
 source. Existing incoming IDs are propagated. For deterministic rate-limit
 tests, pass a `now` function to `InMemoryRateLimitStore`.
 
+### Source organization
+
+The core public entrypoint is `package:sarus/sarus.dart`. Implementation
+folders have distinct responsibilities.
+
+| Folder | Responsibility |
+| --- | --- |
+| `lib/src/core/` | Application composition, lifecycle and process startup |
+| `lib/src/config/` | Typed environment loading and configuration policies |
+| `lib/src/http/` | Native Relic request and response conveniences |
+| `lib/src/middleware/` | Individual application middleware policies |
+| `lib/src/exceptions/` | Shared exception types and request error recovery |
+| `lib/src/routing/` | Feature routers, controllers and endpoints |
+| `packages/sarus_cli/lib/src/` | Commands, environment generation, build staging, development runner and templates |
+| `example/lib/` | Feature modules, shared data, application config and generated environment bindings |
+
 ### Logging
 
 Sarus uses Relic's `logMessage` and `logRequests` directly for application and

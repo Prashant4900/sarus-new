@@ -1,6 +1,7 @@
 import 'package:sarus/sarus.dart';
 
-import '../core/mock_database.dart';
+import '../data/mock_database.dart';
+import 'demo_tokens.dart';
 import 'endpoint.dart';
 
 /// Login and token issuance routes for the demo identity provider.
@@ -41,9 +42,7 @@ class AuthController extends SarusController {
     if (user == null) {
       throw const UnauthorizedException('No demo user has that email.');
     }
-    final token = user['role'] == 'admin'
-        ? 'demo-admin-token'
-        : 'demo-user-token';
+    final token = user['role'] == 'admin' ? demoAdminToken : demoUserToken;
     return Response.json({'token': token, 'user': user});
   }
 }

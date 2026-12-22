@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:sarus/sarus.dart';
 
-import '../core/auth.dart';
-import '../core/mock_database.dart';
+import '../auth/middleware.dart';
+import '../data/mock_database.dart';
 import 'endpoint.dart';
 
 /// Sales report route and per-period endpoint.

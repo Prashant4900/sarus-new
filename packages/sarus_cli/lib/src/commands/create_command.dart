@@ -1,8 +1,9 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
-import 'package:path/path.dart' as p;
-import 'package:sarus_cli/src/env_generator.dart';
+import 'package:sarus_cli/src/environment/env_generator.dart';
+import 'package:sarus_cli/src/project/naming.dart';
+import 'package:sarus_cli/src/project/project_files.dart';
 import 'package:sarus_cli/src/templates/project_template.dart';
 
 /// Scaffolds a simple starter Sarus backend project.
@@ -51,11 +52,7 @@ class CreateCommand extends Command<int> {
     }
 
     final files = buildProjectTemplate(projectName);
-    for (final entry in files.entries) {
-      final file = File(p.join(targetDir.path, entry.key));
-      await file.parent.create(recursive: true);
-      await file.writeAsString(entry.value);
-    }
+    await writeTemplateFiles(targetDir.path, files);
 
     await EnvGenerator.generateIfConfigured(targetDir.path);
     final location = output == projectName ? './$output' : output;

@@ -66,7 +66,7 @@ void main() {
           routerFile.readAsStringSync(),
           allOf(
             contains('class UsersRouter extends SarusRouter'),
-            contains("String get prefix => '/users';"),
+            contains("super(prefix: '/users')"),
             contains('const [UsersController()]'),
           ),
         );
@@ -84,6 +84,14 @@ void main() {
         expect(stderrBuffer.toString(), contains('already exists'));
       },
     );
+
+    test('escapes custom prefixes in generated Dart source', () {
+      final files = buildModuleTemplate(name: 'users', prefix: r"/items/$id's");
+      expect(
+        files['router.dart'],
+        contains(r"super(prefix: '/items/\$id\'s')"),
+      );
+    });
 
     test('wires middleware when no endpoint is generated', () async {
       final tempDir = await Directory.systemTemp.createTemp(
@@ -150,7 +158,7 @@ void main() {
           router.readAsStringSync(),
           allOf(
             contains('class UserProfileRouter extends SarusRouter'),
-            isNot(contains('String get prefix')),
+            isNot(contains('super(prefix:')),
           ),
         );
         expect(

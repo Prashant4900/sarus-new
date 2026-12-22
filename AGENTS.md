@@ -13,11 +13,12 @@ Guidance for AI coding assistants working in the `sarus` repository.
 ## Key Files
 
 - `pubspec.yaml` — Workspace root (`workspace: [packages/sarus_cli, packages/sarus_lint]`), `sarus` dependencies, and `melos` config (`useRootAsPackage: true`).
-- `lib/sarus.dart` — Public entrypoint re-exporting Relic and Sarus configuration, application, JSON helpers, policy middleware, logging, feature organization, and testing.
-- `lib/src/core/` — Application setup, environment startup and lifecycle through public `RelicServer` and `IOAdapter`.
-- `lib/src/config/` — `CorsConfig` and `SarusEnv`; application configuration uses plain Dart classes.
-- `lib/src/http/` — JSON helpers and policy middleware. Use Relic's native HTTP primitives directly.
-- `lib/src/exceptions/` — Framework-owned exceptions share the public `SarusException` base; HTTP and environment exceptions live here.
+- `lib/sarus.dart` — Public entrypoint re-exporting Relic and Sarus configuration, application, JSON helpers, policy middleware, logging and feature organization.
+- `lib/src/core/` — Application setup and lifecycle (`application.dart`), process startup and signals (`sarus.dart`), using native Relic APIs.
+- `lib/src/config/` — CORS policy, typed environment fields, dotenv parsing, environment loading, and server port validation.
+- `lib/src/http/` — JSON request and response conveniences. Use Relic's native HTTP primitives directly.
+- `lib/src/middleware/` — Request ID, CORS, security headers, timeout and rate limiting policies.
+- `lib/src/exceptions/` — Framework-owned exceptions share the public `SarusException` base; HTTP and environment exceptions and application error recovery live here.
 - Logging — native Relic `Logger`, `LoggerType`, `logMessage` and `logRequests`; application logger callbacks can customize output.
 - `lib/src/routing/` — Optional Sarus feature classes register on native `RelicRouter`.
 - `test/support/http_helper.dart` — HTTP integration tests use Dart's native client and a real loopback server.
@@ -26,6 +27,7 @@ Guidance for AI coding assistants working in the `sarus` repository.
 - `tool/relic_feasibility/` — Isolated Relic feasibility and protocol tests.
 - `packages/sarus_cli/pubspec.yaml` — CLI package manifest (`resolution: workspace`, `executables: sarus: sarus`).
 - `packages/sarus_cli/bin/sarus.dart` — `sarus` CLI entrypoint.
+- `packages/sarus_cli/lib/src/` — `commands/` for CLI arguments, `environment/` for schema parsing and rendering, `build/` for production staging, `dev/` for hot restart, `project/` for shared naming and filesystem helpers, and `templates/` for generated source.
 - `packages/sarus_lint/` — Lint package exposing `package:sarus_lint/analysis_options.yaml`.
 - `Makefile` — Shortcut commands for formatting, analysis, testing, and running the server/CLI.
 - `TODO.md` — Tracked upcoming work (including dev-only hot restart under `sarus dev`).
@@ -44,6 +46,7 @@ Prefer the `Makefile` shortcuts or Melos directly:
 ## Conventions & Guardrails
 
 - **Separation of concerns & dependencies:** Use the approved public `relic` package directly for HTTP primitives, routing, forms, static files, upgrades, network lifecycle and middleware. Keep Sarus focused on project conventions and developer tooling. Avoid compatibility wrappers that duplicate native Relic behavior. Keep other HTTP frameworks, file watchers and CLI dependencies outside the core package. Prefer mature utility packages over hand-rolling low-level utilities; ask before adding other new dependencies.
+- **Organization:** Keep related responsibilities together in the existing subsystem folders. Share code when multiple callers need the same behavior and keep package-facing exports in the public barrels.
 - **CLI naming:** Keep the package named `sarus_cli` and expose the executable only as `sarus` (`packages/sarus_cli/bin/sarus.dart`). Do not add a `sarus` executable to the root `sarus` package.
 - **Linting & formatting:** Core packages (`sarus`, `sarus_cli`) use `package:very_good_analysis/analysis_options.yaml`, while `sarus_lint` (`package:sarus_lint/analysis_options.yaml`) is for templates and user apps (like `example/`). All packages run `dart analyze --fatal-infos`:
   - Add dartdoc (`///`) to all public APIs.

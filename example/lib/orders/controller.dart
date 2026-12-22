@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:sarus/sarus.dart';
 
-import '../core/auth.dart';
-import '../core/mock_database.dart';
+import '../auth/middleware.dart';
+import '../data/mock_database.dart';
 
 /// Authenticated order listing and in-memory order creation.
 class OrdersController extends SarusController {
@@ -27,13 +27,11 @@ class OrdersController extends SarusController {
     router.get('/live', _live);
   }
 
-  List<Map<String, Object?>> _visibleOrders(Map<String, Object?> user) {
-    return user['role'] == 'admin'
-        ? database.orders.toList()
-        : database.orders
-              .where((order) => order['userId'] == user['id'])
-              .toList();
-  }
+  bool _canSeeOrder(Map<String, Object?> user, Map<String, Object?> order) =>
+      user['role'] == 'admin' || order['userId'] == user['id'];
+
+  List<Map<String, Object?>> _visibleOrders(Map<String, Object?> user) =>
+      database.orders.where((order) => _canSeeOrder(user, order)).toList();
 
   WebSocketUpgrade _live(Request request) {
     final user = currentUser.get(request);
@@ -43,7 +41,7 @@ class OrdersController extends SarusController {
       }
 
       final subscription = database.orderChanges.listen((order) {
-        if (user['role'] == 'admin' || order['userId'] == user['id']) {
+        if (_canSeeOrder(user, order)) {
           sendSnapshot();
         }
       });

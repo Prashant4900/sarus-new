@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:sarus/sarus.dart';
 
-import '../core/mock_database.dart';
+import '../data/mock_database.dart';
 import 'endpoint.dart';
 
 /// Serves public store files and mounts authenticated upload endpoints.

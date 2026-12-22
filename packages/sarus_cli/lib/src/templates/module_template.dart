@@ -1,11 +1,5 @@
-/// Converts a `snake_case` module name to `PascalCase`.
-String toPascalCase(String name) {
-  return name
-      .split('_')
-      .where((part) => part.isNotEmpty)
-      .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
-      .join();
-}
+import 'package:sarus_cli/src/project/naming.dart';
+import 'package:sarus_cli/src/templates/dart_literal.dart';
 
 /// Builds a self-contained feature module file map (`router.dart`,
 /// `controller.dart`, and optional `endpoint.dart` / `middleware.dart`) relative
@@ -104,13 +98,9 @@ $endpointsGetter$controllerMiddlewareGetter  @override
 }
 ''';
 
-  final prefixGetter = prefix.isEmpty
-      ? ''
-      : '''
-  @override
-  String get prefix => '$prefix';
-
-''';
+  final constructor = prefix.isEmpty
+      ? 'const ${pascal}Router();'
+      : 'const ${pascal}Router() : super(prefix: ${dartLiteral(prefix)});';
 
   files['router.dart'] =
       '''
@@ -120,7 +110,9 @@ import 'controller.dart';
 
 /// Router for the `$name` feature module.
 class ${pascal}Router extends SarusRouter {
-$prefixGetter  @override
+  $constructor
+
+  @override
   List<SarusController> get controllers => const [${pascal}Controller()];
 }
 ''';

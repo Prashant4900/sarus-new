@@ -12,17 +12,18 @@ example/
 ├── bin/server.dart
 ├── lib/
 │   ├── main.dart            # App setup, global config, and root route
-│   ├── core/                # Shared in-memory data and auth middleware
-│   ├── config/              # AppConfig and generated environment values
-│   ├── auth/                # Login controller and protected session endpoint
+│   ├── data/                # Shared in-memory database
+│   ├── config/              # AppConfig
+│   ├── gen/                 # Generated typed environment values
+│   ├── auth/                # Login, session endpoint and shared auth middleware
 │   ├── users/               # Authenticated collection and user endpoint
 │   ├── catalog/             # Public product list and detail endpoint
 │   ├── orders/              # Authenticated order list and creation
-│   ├── admin/               # Admin middleware and inventory operations
+│   ├── admin/               # Administrative inventory operations
 │   ├── reports/             # Admin sales summary and streamed export
 │   └── assets/              # Public static files, uploads and raw channel demo
 ├── assets/                  # Runtime JSON fixtures and public files
-├── test/                    # In-process and real HTTP integration tests
+├── test/                    # Real HTTP integration tests
 └── .postman/                # Importable HTTP request collection
 ```
 

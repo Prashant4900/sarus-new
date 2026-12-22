@@ -2,8 +2,9 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
+import 'package:sarus_cli/src/project/naming.dart';
+import 'package:sarus_cli/src/project/project_files.dart';
 import 'package:sarus_cli/src/templates/module_template.dart';
-import 'package:sarus_cli/src/templates/project_template.dart';
 
 /// Scaffolds a feature module (`lib/<name>/router.dart`, `controller.dart`,
 /// and optional `endpoint.dart` / `middleware.dart`).
@@ -80,11 +81,7 @@ class ModuleCommand extends Command<int> {
       includeMiddleware: includeMiddleware,
     );
 
-    for (final entry in files.entries) {
-      final file = File(p.join(moduleDir.path, entry.key));
-      await file.parent.create(recursive: true);
-      await file.writeAsString(entry.value);
-    }
+    await writeTemplateFiles(moduleDir.path, files);
 
     final pascal = toPascalCase(moduleName);
     _stdout

@@ -1,4 +1,4 @@
-import 'package:sarus_cli/src/env_generator.dart';
+import 'package:sarus_cli/src/environment/env_generation_result.dart';
 
 final _bareEnvValuePattern = RegExp(r'^[A-Za-z0-9_./:-]+$');
 

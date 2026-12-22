@@ -1,7 +1,8 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
-import 'package:sarus_cli/src/build_runner.dart';
+import 'package:sarus_cli/src/build/build_exception.dart';
+import 'package:sarus_cli/src/build/build_runner.dart';
 
 /// Creates a Docker-ready production build bundle inside `build/`.
 class BuildCommand extends Command<int> {

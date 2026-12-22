@@ -1,6 +1,6 @@
 import 'package:sarus/sarus.dart';
 
-import '../core/mock_database.dart';
+import '../data/mock_database.dart';
 
 /// Sales total endpoint, scoped to the reports controller.
 class SalesEndpoint extends SarusEndpoint {

@@ -1,6 +1,7 @@
 import 'package:sarus/sarus.dart';
 
-import 'mock_database.dart';
+import '../data/mock_database.dart';
+import 'demo_tokens.dart';
 
 /// Current demo identity attached by [AuthMiddleware].
 final currentUser = ContextProperty<Map<String, Object?>>();
@@ -21,11 +22,9 @@ class AuthMiddleware extends MiddlewareObject {
 
   RelicResponse? _authenticate(Request request) {
     final authorization = request.headers.tryGet(Headers.authorization);
-    final userId = switch (authorization) {
-      BearerAuthorizationHeader(token: 'demo-admin-token') => 'usr_001',
-      BearerAuthorizationHeader(token: 'demo-user-token') => 'usr_002',
-      _ => null,
-    };
+    final userId = authorization is BearerAuthorizationHeader
+        ? demoTokenUsers[authorization.token]
+        : null;
     if (userId == null) {
       throw const UnauthorizedException(
         'A valid demo bearer token is required.',

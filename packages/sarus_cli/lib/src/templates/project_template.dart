@@ -1,17 +1,4 @@
-import 'dart:io';
-
-final _packageNamePattern = RegExp(r'^[a-z][a-z0-9_]*$');
-final _sdkVersionPattern = RegExp(r'^(\d+\.\d+\.\d+)');
-
-/// Returns the host Dart SDK `major.minor.patch` version from
-/// [Platform.version].
-String detectSdkVersion([String? platformVersion]) {
-  final raw = platformVersion ?? Platform.version;
-  return _sdkVersionPattern.firstMatch(raw)?.group(1) ?? '3.14.3';
-}
-
-/// Returns `true` if [name] is a valid lowercase Dart package identifier.
-bool isValidPackageName(String name) => _packageNamePattern.hasMatch(name);
+import 'package:sarus_cli/src/version.dart';
 
 /// Builds the simple starter project file map (relative path -> contents)
 /// for [projectName].

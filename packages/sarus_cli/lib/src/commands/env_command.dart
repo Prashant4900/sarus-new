@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
-import 'package:sarus_cli/src/env_generator.dart';
+import 'package:sarus_cli/src/environment/env_generator.dart';
 
 /// Generates `lib/gen/env.g.dart` and `.env.example` from `sarus.yaml`.
 class EnvCommand extends Command<int> {
